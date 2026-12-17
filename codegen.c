@@ -6,7 +6,7 @@
 
 #include <stdio.h>
 #include "reader.h"
-#include "codegen.h"  
+#include "codegen.h"
 
 #define CODE_SIZE 10000
 extern SymTab* symtab;
@@ -91,6 +91,23 @@ void genFunctionCall(Object* func) {
   genCALL(level, func->funcAttrs->codeAddress);
 }
 
+void genLi(Register rd, int v) {
+  emitLi(codeBlock, rd, v); 
+}
+
+void genEcall(void) {
+  emitEcall(codeBlock); 
+}
+
+void genLabel(const char* l) { 
+  emitLabel(codeBlock, l); 
+}
+
+void genSyscall(int v) {
+  genLi(R_A7, v);
+  genEcall();
+}
+
 void genLA(int level, int offset) {
   emitLA(codeBlock, level, offset);
 }
@@ -116,13 +133,13 @@ void genDCT(int delta) {
 }
 
 Instruction* genJ(CodeAddress label) {
-  Instruction* inst = codeBlock->code + codeBlock->codeSize;
+  Instruction* inst = codeBlock->code + codeBlock->codeCount;
   emitJ(codeBlock,label);
   return inst;
 }
 
 Instruction* genFJ(CodeAddress label) {
-  Instruction* inst = codeBlock->code + codeBlock->codeSize;
+  Instruction* inst = codeBlock->code + codeBlock->codeCount;
   emitFJ(codeBlock, label);
   return inst;
 }
@@ -224,7 +241,7 @@ void updateFJ(Instruction* jmp, CodeAddress label) {
 }
 
 CodeAddress getCurrentCodeAddress(void) {
-  return codeBlock->codeSize;
+  return codeBlock->codeCount;
 }
 
 int isPredefinedFunction(Object* func) {
@@ -250,7 +267,7 @@ void cleanCodeBuffer(void) {
 int serialize(char* fileName) {
   FILE* f;
 
-  f = fopen(fileName, "wb");
+  f = fopen(fileName, "w");
   if (f == NULL) return IO_ERROR;
   saveCode(codeBlock, f);
   fclose(f);

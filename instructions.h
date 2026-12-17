@@ -14,103 +14,75 @@
 #define DC_VALUE 0
 #define INT_SIZE 1
 #define CHAR_SIZE 1
+#define MAX_SYM_LEN 40
+#define MAX_INSTRUCTION_LEN 128
 
 typedef int WORD;
 
-enum OpCode {
-  OP_LA,   // Load Address:    t := t + 1; s[t] := base(p) + q;
-  OP_LV,   // Load Value:      t := t + 1; s[t] := s[base(p) + q];
-  OP_LC,   // load Constant    t := t + 1; s[t] := q;
-  OP_LI,   // Load Indirect    s[t] := s[s[t]];
-  OP_INT,  // Increment t      t := t + q;
-  OP_DCT,  // Decrement t      t := t - q;
-  OP_J,    // Jump             pc := q;
-  OP_FJ,   // False Jump       if s[t] = 0 then pc := q; t := t - 1;
-  OP_HL,   // Halt             Halt
-  OP_ST,   // Store            s[s[t-1]] := s[t]; t := t -2;
-  OP_CALL, // Call             s[t+2] := b; s[t+3] := pc; s[t+4]:= base(p); b:=t+1; pc:=q;
-  OP_EP,   // Exit Procedure   t := b - 1;  pc := s[b+2];  b := s[b+1];
-  OP_EF,   // Exit Function    t := b;  pc := s[b+2];  b := s[b+1];
-  OP_RC,   // Read Char        read one character into s[s[t]];  t := t - 1;
-  OP_RI,   // Read Integer     read integer to s[s[t]];  t := t-1;
-  OP_WRC,  // Write Char       write one character from s[t];  t := t-1;
-  OP_WRI,  // Write Int        write integer from s[t];  t := t-1;
-  OP_WLN,  // WriteLN          CR/LF
-  OP_AD,   // Add              t := t-1;  s[t] := s[t] + s[t+1];
-  OP_SB,   // Substract        t := t-1;  s[t] := s[t] - s[t+1];
-  OP_ML,   // Multiple         t := t-1;  s[t] := s[t] * s[t+1];
-  OP_DV,   // Divide           t := t-1;  s[t] := s[t] / s[t+1];
-  OP_NEG,  // Negative         s[t] := - s[t];
-  OP_CV,   // Copy Top         s[t+1] := s[t]; t := t + 1;
-  OP_EQ,   // Equal            t := t - 1;  if s[t] = s[t+1] then s[t] := 1 else s[t] := 0;
-  OP_NE,   // Not Equal        t := t - 1;  if s[t] != s[t+1] then s[t] := 1 else s[t] := 0;
-  OP_GT,   // Greater          t := t - 1;  if s[t] > s[t+1] then s[t] := 1 else s[t] := 0;
-  OP_LT,   // Less             t := t - 1;  if s[t] < s[t+1] then s[t] := 1 else s[t] := 0;
-  OP_GE,   // Greater or Equal t := t - 1;  if s[t] >= s[t+1] then s[t] := 1 else s[t] := 0;
-  OP_LE,   // Less or Equal    t := t - 1;  if s[t] >= s[t+1] then s[t] := 1 else s[t] := 0;
+typedef enum{
+  OP_LABEL,                                        // in ra "L1:" / "main:" / "INC:" ...
+  OP_ADD, OP_SUB, OP_MUL, OP_DIV,                  // op rd, rs1, rs2
+  OP_ADDI, OP_SLLI,                                // op rd, rs1, imm
+  OP_LI, OP_LA, OP_MV, OP_NEG,                     // giả lệnh của RARS
+  OP_LW, OP_SW,                                    // op r, imm(rs1)
+  OP_BEQ, OP_BNE, OP_BLT, OP_BGE, OP_BGT, OP_BLE,  // op rs1, rs2, nhãn
+  OP_J, OP_JAL, OP_RET, OP_ECALL                   // op
+} OpCode;
 
-  OP_BP    // Break point. Just for debugging
-};
+typedef enum{
+  R_ZERO, R_RA, R_SP, R_FP,
+  R_T0, R_T1, R_T2, R_T3, R_T4, R_T5, R_T6,
+  R_A0, R_A1, R_A2, R_A3, R_A4, R_A5, R_A6, R_A7,
+  R_NONE // tham số khi không cần thanh ghi
+} Register; 
 
 struct Instruction_ {
-  enum OpCode op;
-  WORD p;
-  WORD q;
+  OpCode op;
+  Register rd, rs1, rs2;
+  int imm;
+  char sym[MAX_SYM_LEN + 1];   /* tên nhãn, tên biến .data, hoặc chú thích */
 };
-
 typedef struct Instruction_ Instruction;
 typedef int CodeAddress;
 
 struct CodeBlock_ {
   Instruction* code;
-  int codeSize;
-  int maxSize;
+  int codeCount;
+  int maxCount;
 };
-
 typedef struct CodeBlock_ CodeBlock;
 
 CodeBlock* createCodeBlock(int maxSize);
 void freeCodeBlock(CodeBlock* codeBlock);
+char* getRegisterName(Register regCode);
+char* getOpName(OpCode op);
 
-int emitCode(CodeBlock* codeBlock, enum OpCode op, WORD p, WORD q);
+Instruction makeInstruction(OpCode op, Register rd,
+                            Register rs1, Register rs2,
+                            int imm, const char* sym);
+Instruction* emitCode(CodeBlock* codeBlock, Instruction* instruction);
+Instruction* emitR(CodeBlock* cb, OpCode op, Register rd,
+                   Register rs1, Register rs2);
+Instruction* emitI(CodeBlock* cb, OpCode op, Register rd,
+                   Register rs1, int imm);
+Instruction* emitLW(CodeBlock* cb, Register rd, int off, Register base);
+Instruction* emitSW(CodeBlock* cb, Register src, int off, Register base);
+Instruction* emitLi(CodeBlock* cb, Register rd, int imm);
+Instruction* emitLa(CodeBlock* cb, Register rd, const char* name);
+Instruction* emitMv(CodeBlock* cb, Register rd, Register rs);
+Instruction* emitNeg(CodeBlock* cb, Register rd, Register rs);
+Instruction* emitBranch(CodeBlock* cb, OpCode op, Register a,
+                        Register b, const char* label);
+Instruction* emitJ(CodeBlock* cb, const char* label);
+Instruction* emitJal(CodeBlock* cb, const char* label);
+Instruction* emitRet(CodeBlock* cb);
+Instruction* emitEcall(CodeBlock* cb);
+Instruction* emitLabel(CodeBlock* cb, const char* label);
 
-int emitLA(CodeBlock* codeBlock, WORD p, WORD q);
-int emitLV(CodeBlock* codeBlock, WORD p, WORD q);
-int emitLC(CodeBlock* codeBlock, WORD q);
-int emitLI(CodeBlock* codeBlock);
-int emitINT(CodeBlock* codeBlock, WORD q);
-int emitDCT(CodeBlock* codeBlock, WORD q);
-int emitJ(CodeBlock* codeBlock, WORD q);
-int emitFJ(CodeBlock* codeBlock, WORD q);
-int emitHL(CodeBlock* codeBlock);
-int emitST(CodeBlock* codeBlock);
-int emitCALL(CodeBlock* codeBlock, WORD p, WORD q);
-int emitEP(CodeBlock* codeBlock);
-int emitEF(CodeBlock* codeBlock);
-int emitRC(CodeBlock* codeBlock);
-int emitRI(CodeBlock* codeBlock);
-int emitWRC(CodeBlock* codeBlock);
-int emitWRI(CodeBlock* codeBlock);
-int emitWLN(CodeBlock* codeBlock);
-int emitAD(CodeBlock* codeBlock);
-int emitSB(CodeBlock* codeBlock);
-int emitML(CodeBlock* codeBlock);
-int emitDV(CodeBlock* codeBlock);
-int emitNEG(CodeBlock* codeBlock);
-int emitCV(CodeBlock* codeBlock);
-int emitEQ(CodeBlock* codeBlock);
-int emitNE(CodeBlock* codeBlock);
-int emitGT(CodeBlock* codeBlock);
-int emitLT(CodeBlock* codeBlock);
-int emitGE(CodeBlock* codeBlock);
-int emitLE(CodeBlock* codeBlock);
-
-int emitBP(CodeBlock* codeBlock);
-
+void formatInstruction(Instruction* instruction, char* buffer);
 void printInstruction(Instruction* instruction);
 void printCodeBlock(CodeBlock* codeBlock);
-
-void loadCode(CodeBlock* codeBlock, FILE* f);
 void saveCode(CodeBlock* codeBlock, FILE* f);
 
 #endif
+

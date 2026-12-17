@@ -9,12 +9,12 @@
 
 #define MAX_BLOCK 50
 
-CodeBlock* createCodeBlock(int maxSize) {
+CodeBlock* createCodeBlock(int maxCount) {
   CodeBlock* codeBlock = (CodeBlock*) malloc(sizeof(CodeBlock));
 
-  codeBlock->code = (Instruction*) malloc(maxSize * sizeof(Instruction));
-  codeBlock->codeSize = 0;
-  codeBlock->maxSize = maxSize;
+  codeBlock->code = (Instruction*) malloc(maxCount * sizeof(Instruction));
+  codeBlock->codeCount = 0;
+  codeBlock->maxCount = maxCount;
   return codeBlock;
 }
 
@@ -23,115 +23,241 @@ void freeCodeBlock(CodeBlock* codeBlock) {
   free(codeBlock);
 }
 
-int emitCode(CodeBlock* codeBlock, enum OpCode op, WORD p, WORD q) {
-  Instruction* bottom = codeBlock->code + codeBlock->codeSize;
-
-  if (codeBlock->codeSize >= codeBlock->maxSize) return 0;
-
-  bottom->op = op;
-  bottom->p = p;
-  bottom->q = q;
-  codeBlock->codeSize ++;
-  return 1;
+char* getRegisterName(Register regCode) {
+  switch (regCode) {
+    case R_ZERO: return "zero";
+    case R_RA:   return "ra";
+    case R_SP:   return "sp";
+    case R_FP:   return "fp";
+    case R_T0:   return "t0";
+    case R_T1:   return "t1";
+    case R_T2:   return "t2";
+    case R_T3:   return "t3";
+    case R_T4:   return "t4";
+    case R_T5:   return "t5";
+    case R_T6:   return "t6";
+    case R_A0:   return "a0";
+    case R_A1:   return "a1";
+    case R_A2:   return "a2";
+    case R_A3:   return "a3";
+    case R_A4:   return "a4";
+    case R_A5:   return "a5";
+    case R_A6:   return "a6";
+    case R_A7:   return "a7";
+    case R_NONE: return "";
+    default:     return "<unknown-register>";
+  }
 }
 
-int emitLA(CodeBlock* codeBlock, WORD p, WORD q) { return emitCode(codeBlock, OP_LA, p, q); }
-int emitLV(CodeBlock* codeBlock, WORD p, WORD q) { return emitCode(codeBlock, OP_LV, p, q); }
-int emitLC(CodeBlock* codeBlock, WORD q) { return emitCode(codeBlock, OP_LC, DC_VALUE, q); }
-int emitLI(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_LI, DC_VALUE, DC_VALUE); }
-int emitINT(CodeBlock* codeBlock, WORD q) { return emitCode(codeBlock, OP_INT, DC_VALUE, q); }
-int emitDCT(CodeBlock* codeBlock, WORD q) { return emitCode(codeBlock, OP_DCT, DC_VALUE, q); }
-int emitJ(CodeBlock* codeBlock, WORD q) { return emitCode(codeBlock, OP_J, DC_VALUE, q); }
-int emitFJ(CodeBlock* codeBlock, WORD q) { return emitCode(codeBlock, OP_FJ, DC_VALUE, q); }
-int emitHL(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_HL, DC_VALUE, DC_VALUE); }
-int emitST(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_ST, DC_VALUE, DC_VALUE); }
-int emitCALL(CodeBlock* codeBlock, WORD p, WORD q) { return emitCode(codeBlock, OP_CALL, p, q); }
-int emitEP(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_EP, DC_VALUE, DC_VALUE); }
-int emitEF(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_EF, DC_VALUE, DC_VALUE); }
-int emitRC(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_RC, DC_VALUE, DC_VALUE); }
-int emitRI(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_RI, DC_VALUE, DC_VALUE); }
-int emitWRC(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_WRC, DC_VALUE, DC_VALUE); }
-int emitWRI(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_WRI, DC_VALUE, DC_VALUE); }
-int emitWLN(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_WLN, DC_VALUE, DC_VALUE); }
-int emitAD(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_AD, DC_VALUE, DC_VALUE); }
-int emitSB(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_SB, DC_VALUE, DC_VALUE); }
-int emitML(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_ML, DC_VALUE, DC_VALUE); }
-int emitDV(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_DV, DC_VALUE, DC_VALUE); }
-int emitNEG(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_NEG, DC_VALUE, DC_VALUE); }
-int emitCV(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_CV, DC_VALUE, DC_VALUE); }
-int emitEQ(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_EQ, DC_VALUE, DC_VALUE); }
-int emitNE(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_NE, DC_VALUE, DC_VALUE); }
-int emitGT(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_GT, DC_VALUE, DC_VALUE); }
-int emitLT(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_LT, DC_VALUE, DC_VALUE); }
-int emitGE(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_GE, DC_VALUE, DC_VALUE); }
-int emitLE(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_LE, DC_VALUE, DC_VALUE); }
+char* getOpName(OpCode op) {
+  switch (op) {
+    case OP_LABEL: return "label";
+    case OP_ADD:   return "add";
+    case OP_SUB:   return "sub";
+    case OP_MUL:   return "mul";
+    case OP_DIV:   return "div";
+    case OP_ADDI:  return "addi";
+    case OP_SLLI:  return "slli";
+    case OP_LI:    return "li";
+    case OP_LA:    return "la";
+    case OP_MV:    return "mv";
+    case OP_NEG:   return "neg";
+    case OP_LW:    return "lw";
+    case OP_SW:    return "sw";
+    case OP_BEQ:   return "beq";
+    case OP_BNE:   return "bne";
+    case OP_BLT:   return "blt";
+    case OP_BGE:   return "bge";
+    case OP_BGT:   return "bgt";
+    case OP_BLE:   return "ble";
+    case OP_J:     return "j";
+    case OP_JAL:   return "jal";
+    case OP_RET:   return "ret";
+    case OP_ECALL: return "ecall";
+    default:       return "<unknown-op>";
+  }
+}
 
-int emitBP(CodeBlock* codeBlock) { return emitCode(codeBlock, OP_BP, DC_VALUE, DC_VALUE); }
+Instruction makeInstruction(OpCode op, Register rd, Register rs1, Register rs2, int imm, const char* sym) {
+  Instruction in; 
+  in.op = op; 
+  in.rd = rd; 
+  in.rs1 = rs1; 
+  in.rs2 = rs2; 
+  in.imm = imm;
+  in.sym[0] = '\0'; 
+  if (sym) strncpy(in.sym, sym, MAX_SYM_LEN);
+  in.sym[MAX_SYM_LEN] = '\0';
+  return in;
+}
 
+Instruction* emitCode(CodeBlock* codeBlock, Instruction* instruction) {
+  if (codeBlock->codeCount >= codeBlock->maxCount) return NULL;
+  codeBlock->code[codeBlock->codeCount] = *instruction;
+  return &codeBlock->code[codeBlock->codeCount++];
+}
 
-void printInstruction(Instruction* inst) {
-  switch (inst->op) {
-  case OP_LA: printf("LA %d,%d", inst->p, inst->q); break;
-  case OP_LV: printf("LV %d,%d", inst->p, inst->q); break;
-  case OP_LC: printf("LC %d", inst->q); break;
-  case OP_LI: printf("LI"); break;
-  case OP_INT: printf("INT %d", inst->q); break;
-  case OP_DCT: printf("DCT %d", inst->q); break;
-  case OP_J: printf("J %d", inst->q); break;
-  case OP_FJ: printf("FJ %d", inst->q); break;
-  case OP_HL: printf("HL"); break;
-  case OP_ST: printf("ST"); break;
-  case OP_CALL: printf("CALL %d,%d", inst->p, inst->q); break;
-  case OP_EP: printf("EP"); break;
-  case OP_EF: printf("EF"); break;
-  case OP_RC: printf("RC"); break;
-  case OP_RI: printf("RI"); break;
-  case OP_WRC: printf("WRC"); break;
-  case OP_WRI: printf("WRI"); break;
-  case OP_WLN: printf("WLN"); break;
-  case OP_AD: printf("AD"); break;
-  case OP_SB: printf("SB"); break;
-  case OP_ML: printf("ML"); break;
-  case OP_DV: printf("DV"); break;
-  case OP_NEG: printf("NEG"); break;
-  case OP_CV: printf("CV"); break;
-  case OP_EQ: printf("EQ"); break;
-  case OP_NE: printf("NE"); break;
-  case OP_GT: printf("GT"); break;
-  case OP_LT: printf("LT"); break;
-  case OP_GE: printf("GE"); break;
-  case OP_LE: printf("LE"); break;
+Instruction* emitR(CodeBlock* cb, OpCode op, Register rd, Register rs1, Register rs2) { 
+    Instruction in = makeInstruction(op, rd, rs1, rs2, 0, NULL); 
+    return emitCode(cb, &in); 
+}
+Instruction* emitI(CodeBlock* cb, OpCode op, Register rd, Register rs1, int imm) { 
+  Instruction in =  makeInstruction(op, rd, rs1, R_NONE, imm, NULL); 
+  return emitCode(cb, &in); 
+}
 
-  case OP_BP: printf("BP"); break;
-  default: break;
+Instruction* emitLW(CodeBlock* cb, Register rd, int off, Register base) {
+  Instruction in = makeInstruction(OP_LW, rd, base, R_NONE, off, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitSW(CodeBlock* cb, Register src, int off, Register base) {
+  Instruction in = makeInstruction(OP_SW, src, base, R_NONE, off, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitLi(CodeBlock* cb, Register rd, int imm) {
+  Instruction in = makeInstruction(OP_LI, rd, R_NONE, R_NONE, imm, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitLa(CodeBlock* cb, Register rd, const char* name) {
+  Instruction in = makeInstruction(OP_LA, rd, R_NONE, R_NONE, 0, name);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitMv(CodeBlock* cb, Register rd, Register rs) {
+  Instruction in = makeInstruction(OP_MV, rd, rs, R_NONE, 0, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitNeg(CodeBlock* cb, Register rd, Register rs) {
+  Instruction in = makeInstruction(OP_NEG, rd, rs, R_NONE, 0, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitBranch(CodeBlock* cb, OpCode op, Register a, Register b, const char* label) {
+  Instruction in = makeInstruction(op, R_NONE, a, b, 0, label);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitJ(CodeBlock* cb, const char* label) {
+  Instruction in = makeInstruction(OP_J, R_NONE, R_NONE, R_NONE, 0, label);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitJal(CodeBlock* cb, const char* label) {
+  Instruction in = makeInstruction(OP_JAL, R_NONE, R_NONE, R_NONE, 0, label);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitRet(CodeBlock* cb) {
+  Instruction in = makeInstruction(OP_RET, R_NONE, R_NONE, R_NONE, 0, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitEcall(CodeBlock* cb) {
+  Instruction in = makeInstruction(OP_ECALL, R_NONE, R_NONE, R_NONE, 0, NULL);
+  return emitCode(cb, &in);
+}
+
+Instruction* emitLabel(CodeBlock* cb, const char* label) {
+  Instruction in = makeInstruction(OP_LABEL, R_NONE, R_NONE, R_NONE, 0, label);
+  return emitCode(cb, &in);
+}
+
+void formatInstruction(Instruction* in, char* buffer) {
+  const char* opName;
+
+  if (buffer == NULL) return;
+  if (in == NULL) {
+    buffer[0] = '\0';
+    return;
+  }
+
+  opName = getOpName(in->op);
+  switch (in->op) {
+    case OP_LABEL:
+      sprintf(buffer, "%s:", in->sym);
+      break;
+
+    case OP_ADD:
+    case OP_SUB:
+    case OP_MUL:
+    case OP_DIV:
+      sprintf(buffer, "    %s %s, %s, %s", opName,
+              getRegisterName(in->rd), getRegisterName(in->rs1),
+              getRegisterName(in->rs2));
+      break;
+
+    case OP_ADDI:
+    case OP_SLLI:
+      sprintf(buffer, "    %s %s, %s, %d", opName,
+              getRegisterName(in->rd), getRegisterName(in->rs1), in->imm);
+      break;
+
+    case OP_LW:
+    case OP_SW:
+      sprintf(buffer, "    %s %s, %d(%s)", opName,
+              getRegisterName(in->rd), in->imm, getRegisterName(in->rs1));
+      break;
+
+    case OP_LI:
+      sprintf(buffer, "    li %s, %d", getRegisterName(in->rd), in->imm);
+      break;
+
+    case OP_LA:
+      sprintf(buffer, "    la %s, %s", getRegisterName(in->rd), in->sym);
+      break;
+
+    case OP_MV:
+    case OP_NEG:
+      sprintf(buffer, "    %s %s, %s", opName,
+              getRegisterName(in->rd), getRegisterName(in->rs1));
+      break;
+
+    case OP_BEQ:
+    case OP_BNE:
+    case OP_BLT:
+    case OP_BGE:
+    case OP_BGT:
+    case OP_BLE:
+      sprintf(buffer, "    %s %s, %s, %s", opName,
+              getRegisterName(in->rs1), getRegisterName(in->rs2), in->sym);
+      break;
+
+    case OP_J:
+    case OP_JAL:
+      sprintf(buffer, "    %s %s", opName, in->sym);
+      break;
+
+    case OP_RET:
+    case OP_ECALL:
+      sprintf(buffer, "    %s", opName);
+      break;
+
+    default:
+      sprintf(buffer, "    %s", opName);
+      break;
   }
 }
 
 void printCodeBlock(CodeBlock* codeBlock) {
-  Instruction* pc = codeBlock->code;
   int i;
-  for (i = 0 ; i < codeBlock->codeSize; i ++) {
-    printf("%d:  ",i);
-    printInstruction(pc);
-    printf("\n");
-    pc ++;
+  char buffer[MAX_INSTRUCTION_LEN];
+  if (codeBlock == NULL) return;
+  for (i = 0; i < codeBlock->codeCount; i++) {
+    formatInstruction(&codeBlock->code[i], buffer);
+    printf("%s\n", buffer);
   }
 }
-
-
-void loadCode(CodeBlock* codeBlock, FILE* f) {
-  Instruction* code = codeBlock->code;
-  int n;
-
-  codeBlock->codeSize = 0;
-  while (!feof(f)) {
-    n = fread(code, sizeof(Instruction), MAX_BLOCK, f);
-    code += n;
-    codeBlock->codeSize += n;
-  }
-}
-
 
 void saveCode(CodeBlock* codeBlock, FILE* f) {
-  fwrite(codeBlock->code, sizeof(Instruction), codeBlock->codeSize, f);
+  int i;
+  char buffer[MAX_INSTRUCTION_LEN];
+  if (codeBlock == NULL || f == NULL) return;
+  for (i = 0; i < codeBlock->codeCount; i++) {
+    formatInstruction(&codeBlock->code[i], buffer);
+    fprintf(f, "%s\n", buffer);
+  }
 }

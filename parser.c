@@ -50,7 +50,7 @@ void compileProgram(void) {
   compileBlock();
   eat(SB_PERIOD);
 
-  genHL();
+  genSyscall(10);
 
   exitBlock();
 }

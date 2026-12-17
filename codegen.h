@@ -51,6 +51,11 @@ void genProcedureCall(Object* proc);
 void genPredefinedFunctionCall(Object* func);
 void genFunctionCall(Object* func);
 
+void genEcall();
+void genLi(Register regCode, int value);
+void genLabel(const char* l);
+void genSyscall(int v);
+
 void genLA(int level, int offset);
 void genLV(int level, int offset);
 void genLC(WORD constant);
