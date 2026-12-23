@@ -5,6 +5,7 @@ kplc
 *.asm
 
 # Object & dependency files
+*.o
 *.d
 
 # Build directories (if any)
