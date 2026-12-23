@@ -1,0 +1,664 @@
+% Mẫu báo cáo: Sinh mã RISC-V cho ngôn ngữ KPL
+% Biên dịch bằng XeLaTeX:  xelatex latex/Mau_bao_cao_RISCV_KPL.tex  (chạy 2 lần)
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{Liberation Mono}[Scale=0.85]
+
+\usepackage[table]{xcolor}
+\usepackage{tabularx,array}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Màu ----------
+\definecolor{xoa}{HTML}{E06666}      % đỏ nhạt: nội dung xóa khi nộp
+\definecolor{xoabg}{HTML}{FDECEC}    % nền hồng: khối xóa khi nộp
+\definecolor{codebg}{HTML}{F5F5F5}
+\definecolor{headbg}{HTML}{D9E2F3}
+\definecolor{kwblue}{HTML}{0000B4}
+\definecolor{bipurple}{HTML}{8B008B}
+\definecolor{cmtgreen}{HTML}{008000}
+\definecolor{numgreen}{HTML}{098658}
+\definecolor{dirpurple}{HTML}{800080}
+\definecolor{heading}{HTML}{1F3864}
+
+\titleformat{\section}{\large\bfseries\color{heading}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+% ---------- Macro ----------
+% Hướng dẫn (xóa khi nộp)
+\newcommand{\hd}[1]{{\color{xoa}\itshape [#1]}\par}
+% Ô ví dụ trong bảng (xóa khi nộp)
+\newcommand{\ex}[1]{{\color{xoa}\itshape #1}}
+% Chữ đỏ nhạt cho cả một vùng (Thang điểm, Phụ lục A)
+\newenvironment{vungxoa}{\color{xoa}\lstset{style=xoa}}{}
+% Ô để trống cho sinh viên dán mã
+\newcommand{\oma}[2][2.2cm]{%
+  \begin{tcolorbox}[colback=codebg,colframe=codebg,boxrule=0pt,arc=0pt,
+    left=4pt,height=#1,borderline west={1pt}{0pt}{black!25}]
+  \ttfamily\small #2
+  \end{tcolorbox}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\hdr}{\rowcolor{headbg}}
+\renewcommand{\arraystretch}{1.25}
+
+% ---------- Tô màu cú pháp ----------
+\lstdefinelanguage{KPL}{
+  sensitive=false,
+  morekeywords={program,var,const,type,procedure,function,begin,end,call,
+    if,then,else,while,do,for,to,integer,char,array,of},
+  morekeywords=[2]{READI,READC,WRITEI,WRITEC,WRITELN},
+  morecomment=[s]{(*}{*)},
+}
+\lstdefinelanguage{RVasm}{
+  sensitive=true,
+  alsoletter={.},
+  morekeywords={la,lw,sw,li,add,addi,sub,mul,div,mv,jal,ret,ecall,
+    beq,bne,blt,bge,bgt,ble,j,slli},
+  morekeywords=[2]{.data,.text,.word,.space},
+  morecomment=[l]{\#},
+}
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  columns=fixed, keepspaces=true, extendedchars=true,
+  backgroundcolor=\color{codebg},
+  frame=leftline, rulecolor=\color{black!25}, framerule=1pt,
+  xleftmargin=6pt, framexleftmargin=6pt,
+  aboveskip=6pt, belowskip=8pt,
+  keywordstyle=\color{kwblue}\bfseries,
+  keywordstyle=[2]\color{bipurple},
+  commentstyle=\color{cmtgreen},
+  showstringspaces=false,
+}
+\lstdefinestyle{xoa}{style=base, backgroundcolor=\color{xoabg}, basicstyle=\ttfamily\small\color{black}}
+\lstset{style=base}
+\lstset{language=KPL}
+\lstdefinestyle{asm}{language=RVasm, alsoletter={.}, keywordstyle=[2]\color{dirpurple}, emph={[3].data,.text,.word,.space}, emphstyle={[3]\color{dirpurple}}, texcl=true}
+
+\begin{document}
+
+% ================== Trang đầu ==================
+\begin{center}
+{\small ĐẠI HỌC BÁCH KHOA HÀ NỘI --- TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}\\[2pt]
+{\small Học phần: Chương trình dịch}\\[14pt]
+{\Large\bfseries BÁO CÁO: SINH MÃ RISC-V CHO NGÔN NGỮ KPL}
+\end{center}
+
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Thông tin} & \textbf{Nội dung}\\\hline
+Họ và tên & \\\hline
+MSSV & \\\hline
+Lớp / mã lớp & \\\hline
+Email & \\\hline
+Link kho mã (Git) & \\\hline
+Ngày nộp & \\\hline
+\end{tabularx}
+
+\medskip
+\hd{Hướng dẫn chung: báo cáo tối đa 10 trang, không kể phụ lục. Mọi nội dung màu đỏ nhạt (hướng dẫn, dòng ví dụ, thang điểm, Phụ lục A) là để tham khảo: điền nội dung của bạn rồi xóa toàn bộ phần màu đỏ nhạt trước khi nộp. Mã sinh ra phải chạy đúng trên RARS (RV32IM) mà không sửa tay. Không cần sinh mã ngăn xếp. Nộp kèm slides (PDF), mã nguồn, các tệp .kpl thử và tệp .s sinh ra.}
+
+% ================== 1 ==================
+\section{Phân công giữa AI và sinh viên}
+
+\hd{Điền theo những gì đã làm thực tế, mỗi hạng mục một dòng; ghi "Không dùng" nếu tự làm. Dòng "chưa đạt" là ví dụ khai báo quá chung chung: không nói AI làm gì, sai ở đâu, sửa thế nào. AI sai không bị trừ điểm; không phát hiện ra lỗi mới bị trừ.}
+
+{\small
+\begin{tabularx}{\linewidth}{|L{2.9cm}|L{3.3cm}|Y|L{2.3cm}|}
+\hline\hdr \textbf{Hạng mục} & \textbf{AI làm} & \textbf{Lỗi của AI và cách bạn sửa} & \textbf{Minh chứng}\\\hline
+\rowcolor{xoabg}\ex{(chưa đạt) Sinh mã} & \ex{AI viết code} & \ex{Có sửa một số lỗi} & \ex{Có}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Truyền tham biến var} & \ex{Viết đoạn sinh mã cho call Swap(x, y)} & \ex{Truyền giá trị của x, y thay vì địa chỉ nên hai biến không đổi chỗ. Sửa: truyền địa chỉ (la), trong Swap đọc qua 2 lệnh lw} & \ex{Link hội thoại P2}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Gọi thủ tục} & \ex{Viết prologue/epilogue} & \ex{Prologue không lưu ra; thủ tục P gọi thủ tục Q thì ra bị ghi đè, P trở về sai chỗ và chương trình lặp vô hạn. Sửa: lưu ra vào khung, nạp lại trước ret} & \ex{Ảnh chụp P3}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Vào/ra} & \ex{Viết hàm sinh ecall} & \ex{Đặt mã dịch vụ vào a0 theo quy ước của Venus, trong khi RARS dùng a7. Sửa theo bảng syscall của RARS} & \ex{Prompt P4}\\\hline
+Thiết kế quy ước thanh ghi, khung & & & \\\hline
+Sinh mã biểu thức & & & \\\hline
+Điều kiện và vòng lặp & & & \\\hline
+Gọi thủ tục, tham số & & & \\\hline
+Vào/ra & & & \\\hline
+Các phiên bản tối ưu & & & \\\hline
+Kiểm thử & & & \\\hline
+Viết báo cáo & & & \\\hline
+Làm slides & & & \\\hline
+\end{tabularx}}
+
+\hd{Minh chứng là những gì còn lưu được: link hoặc ảnh chụp hội thoại với AI, các prompt chính (đánh số P1, P2, … và đặt ở Phụ lục B). Nếu không còn, mô tả ngắn đã hỏi AI gì. Khi vấn đáp, bạn phải giải thích được mọi phần đã nộp.}
+
+% ================== 2 ==================
+\section{Mô tả cách dịch}
+
+Trình biên dịch dịch một lượt: bộ phân tích cú pháp đệ quy xuống (parser.c) gọi các hàm sinh mã (codegen.c) ngay khi nhận ra từng cấu trúc. Mỗi lệnh RISC-V là một bản ghi Instruction (mã lệnh, rd, rs1, rs2, hằng, nhãn) được đưa vào một trong hai khối mã: mainBlock cho thân chương trình chính và subBlock cho các thủ tục, hàm. Khi ghi tệp .s, bộ sinh mã in .data, rồi .text gồm mainBlock trước, subBlock sau. Scanner chuyển định danh sang chữ hoa nên nhãn trong mã sinh ra là X, Y, SWAP, ….
+
+\subsection{Quy ước thanh ghi}
+\begin{tabularx}{\linewidth}{|L{3.5cm}|Y|}
+\hline\hdr \textbf{Thanh ghi} & \textbf{Vai trò trong bộ sinh mã của bạn}\\\hline
+sp & Đỉnh ngăn xếp. Prologue trừ sp đi kích thước khung (bội của 16). Ngoài ra sp được dùng để cất tạm các thanh ghi t, a đang sống trước lời gọi hàm nằm giữa biểu thức, và cất a0 quanh ecall của READI/READC khi a0 đang giữ đối số.\\\hline
+fp (s0) & Đáy khung của thủ tục đang chạy (bằng sp trước prologue). Mọi tham số, biến cục bộ, giá trị trả về truy cập bằng offset âm so với fp. Ở main: mv fp, sp.\\\hline
+ra & Địa chỉ trở về do jal ghi. Prologue cất vào $-4$(fp), epilogue nạp lại trước ret, nên thủ tục gọi thủ tục khác (kể cả đệ quy) vẫn trở về đúng.\\\hline
+t0–t6 & Ngăn xếp thanh ghi tạm của biểu thức: biến top đếm số thanh ghi đang dùng, giá trị mới nạp vào t(top). Tối đa 7 mức. t6 còn dùng để truyền liên kết tĩnh ngay trước jal (lúc đó mọi thanh ghi t đã rảnh).\\\hline
+a0–a7 & a0..a7 chứa đối số thứ 1..8 của lời gọi. a0 chứa giá trị trả về của hàm, kết quả READI/READC và đối số của ecall in ra. a7 chứa mã dịch vụ ecall.\\\hline
+\end{tabularx}
+
+\subsection{Khung ngăn xếp của thủ tục, hàm}
+Bảng ký hiệu đánh số các ô của khung theo từ (4 byte); ô thứ $k$ nằm ở $-4(k+1)$(fp). Hai ô đầu luôn có; liên kết tĩnh chỉ có khi thủ tục được khai báo bên trong một thủ tục/hàm khác; ô giá trị trả về chỉ có ở hàm.
+
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Offset so với fp (hoặc sp)} & \textbf{Nội dung}\\\hline
+$-4$(fp) & ra của bên gọi\\\hline
+$-8$(fp) & fp cũ của bên gọi (liên kết động)\\\hline
+$-12$(fp), nếu có & Liên kết tĩnh: fp của khung thủ tục bao ngoài (nhận qua t6)\\\hline
+ô kế tiếp, nếu là hàm & Giá trị trả về (phép gán F := e ghi vào đây)\\\hline
+các ô kế tiếp & Tham số theo thứ tự khai báo (tham trị: giá trị; tham biến: địa chỉ), rồi biến cục bộ. Biến mảng $n$ phần tử chiếm $n$ ô, phần tử 0 ở địa chỉ thấp nhất.\\\hline
+đến $-F$(fp) = 0(sp) & Phần đệm để kích thước khung $F$ là bội của 16\\\hline
+\end{tabularx}
+
+Prologue và epilogue do bộ sinh mã sinh ra ($F$ là kích thước khung, các dòng in nghiêng chỉ có khi cần):
+\begin{lstlisting}[style=asm]
+P:
+    addi sp, sp, -F        # cấp phát khung
+    sw   ra, F-4(sp)       # = -4(fp)
+    sw   fp, F-8(sp)       # = -8(fp), liên kết động
+    addi fp, sp, F         # fp = đáy khung
+    sw   t6, -12(fp)       # chỉ khi P lồng trong thủ tục khác
+    sw   a0, off1(fp)      # cất tham số 1, 2, ... vào khung
+    sw   a1, off2(fp)
+    ...                    # thân thủ tục
+    lw   a0, offRet(fp)    # chỉ ở hàm: giá trị trả về vào a0
+    lw   ra, -4(fp)
+    mv   sp, fp            # giải phóng khung
+    lw   fp, -8(fp)        # khôi phục fp của bên gọi
+    ret
+\end{lstlisting}
+
+\subsection{Biến toàn cục}
+Biến của chương trình chính đặt trong .data: biến đơn là \texttt{.word 0}, mảng là \texttt{.space} $4n$. Nếu tên biến có dạng L\textit{số} (trùng với nhãn nhảy) thì thêm hậu tố \_. Đọc dùng la rồi lw, ghi dùng la rồi sw (thanh ghi địa chỉ là thanh ghi tạm kế tiếp):
+\begin{lstlisting}[style=asm]
+    la   t0, X             # đọc X vào t0
+    lw   t0, 0(t0)
+    la   t1, X             # ghi t0 vào X
+    sw   t0, 0(t1)
+\end{lstlisting}
+
+\subsection{Biểu thức}
+Thanh ghi t0..t6 được dùng như một ngăn xếp (pushReg/popReg). Hằng: li t(top); biến: nạp vào t(top); phép toán hai ngôi gộp t(top$-$2), t(top$-$1) vào t(top$-$2) bằng add/sub/mul/div; dấu trừ một ngôi dùng neg; cộng hằng 1 trong vòng for dùng addi. Nếu cần quá 7 thanh ghi, bộ sinh mã báo lỗi ``expression too complex'' thay vì tràn ra bộ nhớ.
+
+Lời gọi hàm giữa biểu thức: trước khi tính đối số, bộ sinh mã cất t0..t(top$-$1) và các a đang giữ đối số dở dang vào ngăn xếp, đặt top = 0; sau jal chép a0 vào t(top cũ) rồi nạp lại. Hai tối ưu cục bộ: khi chuyển giá trị ở đỉnh vào a$i$ mà lệnh vừa sinh tạo ra giá trị đó thì đổi đích của lệnh đó thành a$i$ (không cần mv); khi ghi kết quả READI/hàm vào biến thì ghi thẳng a0. Ví dụ \texttt{x := (x + 2) * y} và \texttt{y := x + Sq(i)} (x, y, i toàn cục, Sq là hàm):
+\begin{lstlisting}[style=asm]
+    la   t0, X
+    lw   t0, 0(t0)         # t0 = x
+    li   t1, 2
+    add  t0, t0, t1        # t0 = x + 2
+    la   t1, Y
+    lw   t1, 0(t1)         # t1 = y
+    mul  t0, t0, t1        # t0 = (x + 2) * y
+    la   t1, X
+    sw   t0, 0(t1)         # x := t0
+    # y := x + Sq(i)
+    la   t0, X
+    lw   t0, 0(t0)         # t0 = x
+    addi sp, sp, -4        # cất t0 trước lời gọi
+    sw   t0, 0(sp)
+    la   t0, I
+    lw   a0, 0(t0)         # đối số i nạp thẳng vào a0
+    jal  SQ
+    mv   t1, a0            # kết quả vào thanh ghi đỉnh
+    lw   t0, 0(sp)         # nạp lại t0
+    addi sp, sp, 4
+    add  t0, t0, t1
+    la   t1, Y
+    sw   t0, 0(t1)
+\end{lstlisting}
+
+\subsection{Điều kiện và vòng lặp}
+Hai vế được tính vào hai thanh ghi tạm t$k$, t$k{+}1$ (gọi là a, b trong bảng), rồi sinh một lệnh nhảy khi điều kiện \emph{sai}; nhãn đích chưa biết nên để trống và được điền sau (updateJ).
+
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Điều kiện KPL} & \textbf{Lệnh nhánh sinh ra}\\\hline
+a = b & bne a, b, Lsai\\\hline
+a != b & beq a, b, Lsai\\\hline
+a < b & bge a, b, Lsai\\\hline
+a <= b & bgt a, b, Lsai (giả lệnh, RARS dịch thành blt b, a)\\\hline
+a > b & ble a, b, Lsai (giả lệnh, RARS dịch thành bge b, a)\\\hline
+a >= b & blt a, b, Lsai\\\hline
+\end{tabularx}
+
+Khuôn mã (Lsai là lệnh nhánh ở bảng trên):
+
+\noindent\begin{minipage}[t]{0.3\linewidth}
+\begin{lstlisting}[style=asm]
+# if c then s1 else s2
+    <c: sai -> L1>
+    <s1>
+    j    L2
+L1:
+    <s2>
+L2:
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.25\linewidth}
+\begin{lstlisting}[style=asm]
+# while c do s
+L3:
+    <c: sai -> L4>
+    <s>
+    j    L3
+L4:
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.38\linewidth}
+\begin{lstlisting}[style=asm]
+# for i := lo to hi do s
+    <lo vào tk>; <ghi i>
+L5:
+    <i vào tk>; <hi vào tk+1>
+    bgt  tk, tk+1, L6
+    <s>
+    <i vào tk>
+    addi tk, tk, 1
+    <ghi tk vào i>
+    j    L5
+L6:
+\end{lstlisting}
+\end{minipage}
+
+if không có else: sinh \texttt{<c: sai -> L1>}, \texttt{<s1>}, \texttt{L1:}.
+Nhãn sinh từ một bộ đếm toàn cục labelCount (L1, L2, …) nên không bao giờ trùng; nhãn được đặt (genNewLabel) đúng tại vị trí cần nhảy tới. Tên thủ tục được kiểm tra không trùng main, L\textit{số} và biến toàn cục (nếu trùng thì thêm hậu tố \_1, \_2, …). Trong for, cận hi được tính lại ở mỗi lần lặp.
+
+\subsection{Gọi thủ tục, tham trị và tham biến}
+\textbf{Bên gọi:} (1) cất các thanh ghi t, a đang dùng (chỉ khi lời gọi nằm giữa biểu thức hoặc giữa danh sách đối số); (2) tính lần lượt từng đối số rồi chuyển vào a0, a1, …: tham trị truyền \emph{giá trị} của biểu thức, tham biến truyền \emph{địa chỉ} của vế trái (biến toàn cục: la; biến cục bộ, tham trị: addi t, fp, off; tham biến: lw t, off(fp) để truyền tiếp địa chỉ đã có; phần tử mảng: địa chỉ phần tử); (3) nếu thủ tục được gọi có liên kết tĩnh thì đặt t6 = fp của khung bao ngoài (mv t6, fp, hoặc đi theo chuỗi lw t6, $-12$(…)); (4) jal; (5) với hàm, mv t$k$, a0 rồi nạp lại các thanh ghi đã cất.
+
+\textbf{Bên bị gọi:} prologue, cất t6 và a0..a$n{-}1$ vào khung (mục 2.2). Đọc tham trị: lw t, off(fp). Đọc tham biến cần truy cập gián tiếp: lw t, off(fp) lấy địa chỉ rồi lw t, 0(t); ghi tham biến: lw t$'$, off(fp) rồi sw t, 0(t$'$). Biến của thủ tục bao ngoài (cách $d$ mức) truy cập qua $d$ lần lw theo liên kết tĩnh. \textbf{Hàm} trả giá trị: phép gán F := e ghi vào ô giá trị trả về, epilogue nạp ô này vào a0. Ví dụ hàm Sq(v) := v * v (không có biến cục bộ, khung 16 byte):
+\begin{lstlisting}[style=asm]
+SQ:
+    addi sp, sp, -16
+    sw   ra, 12(sp)
+    sw   fp, 8(sp)
+    addi fp, sp, 16
+    sw   a0, -16(fp)       # tham trị v
+    lw   t0, -16(fp)
+    lw   t1, -16(fp)
+    mul  t0, t0, t1
+    sw   t0, -12(fp)       # Sq := v * v (ô giá trị trả về)
+    lw   a0, -12(fp)       # trả về qua a0
+    lw   ra, -4(fp)
+    mv   sp, fp
+    lw   fp, -8(fp)
+    ret
+\end{lstlisting}
+
+\subsection{Mảng}
+Địa chỉ phần tử: $\mathit{addr}(a(.i_1.)(.i_2.)\ldots) = \mathit{base} + \sum_j i_j \times 4 \times \mathit{size}(\text{kiểu phần tử mức } j)$, với size tính theo từ. Gốc của mảng toàn cục là nhãn trong .data (la); gốc của mảng cục bộ là fp + off với off $= -4(\mathit{localOffset} + n)$, tức địa chỉ thấp nhất của vùng mảng. Mỗi chỉ số được tính vào thanh ghi đỉnh, nhân với kích thước phần tử (slli nếu là lũy thừa của 2, ngược lại li + mul) rồi cộng vào địa chỉ. Khi gán, địa chỉ phần tử được tính trước vế phải và giữ trong thanh ghi tạm cho đến lệnh sw. Ví dụ \texttt{arr(.i.) := 7} với arr toàn cục và \texttt{b(.2.) := x} với b là mảng cục bộ 4 phần tử, x cục bộ:
+\begin{lstlisting}[style=asm]
+    # arr(.i.) := 7
+    la   t0, ARR           # gốc arr
+    la   t1, I
+    lw   t1, 0(t1)         # t1 = i
+    slli t1, t1, 2         # i * 4
+    add  t0, t0, t1        # t0 = địa chỉ arr(.i.)
+    li   t1, 7
+    sw   t1, 0(t0)
+    # b(.2.) := x   (b ở -32(fp)..-20(fp), x ở -16(fp))
+    addi t0, fp, -32       # gốc b
+    li   t1, 2
+    slli t1, t1, 2
+    add  t0, t0, t1        # t0 = địa chỉ b(.2.)
+    lw   t1, -16(fp)       # t1 = x
+    sw   t1, 0(t0)
+\end{lstlisting}
+
+\subsection{Vào/ra và khung chương trình}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{KPL} & \textbf{Mã RISC-V trên RARS}\\\hline
+READI & li a7, 5; ecall; kết quả ở a0 (mv t$k$, a0, hoặc sw a0 thẳng vào biến)\\\hline
+READC & li a7, 12; ecall; kết quả ở a0 như READI\\\hline
+WRITEI(e) & tính e vào a0 (lệnh cuối của e ghi thẳng vào a0); li a7, 1; ecall\\\hline
+WRITEC(e) & tính e vào a0; li a7, 11; ecall\\\hline
+WRITELN & li a0, 10; li a7, 11; ecall\\\hline
+Kết thúc chương trình & li a7, 10; ecall\\\hline
+\end{tabularx}
+
+Khung tệp .s: \texttt{.data} chứa biến toàn cục; \texttt{.text} bắt đầu bằng nhãn main: \texttt{mv fp, sp}, thân chương trình chính, lời gọi thoát; sau đó là các thủ tục, hàm (theo thứ tự kết thúc biên dịch, thủ tục trong trước thủ tục ngoài). RARS chạy từ lệnh đầu của .text nên luôn vào main trước. Nếu READI/READC xuất hiện khi a0 đang giữ đối số của một lời gọi dở dang, a0 được cất vào ngăn xếp quanh ecall.
+
+\subsection{Giới hạn của bản cài đặt}
+\begin{itemize}[nosep]
+\item Biểu thức cần tối đa 7 thanh ghi tạm cùng lúc (t0..t6); vượt quá thì báo lỗi, không tràn ra bộ nhớ.
+\item Tối đa 8 tham số/đối số (a0..a7); tham số chỉ là kiểu cơ bản (integer, char), không truyền mảng; không gán cả mảng.
+\item char được lưu như integer, mỗi biến 4 byte.
+\item Offset trong khung là hằng 12 bit có dấu nên khung tối đa khoảng 2 KB.
+\item Không kiểm tra chỉ số mảng, chia cho 0 khi chạy.
+\item Bộ đệm mã 10000 lệnh mỗi khối, tối đa 500 biến toàn cục và 500 thủ tục, hàm.
+\item Hỗ trợ đệ quy và thủ tục lồng nhau (liên kết tĩnh).
+\end{itemize}
+
+% ================== 3 ==================
+\section{Ví dụ swap.kpl}
+
+\subsection{Chương trình nguồn}
+\begin{lstlisting}
+program SwapDemo;
+var x : integer;
+    y : integer;
+
+procedure Swap(var a : integer; var b : integer);
+var tmp : integer;
+begin
+  tmp := a;
+  a := b;
+  b := tmp
+end;
+
+begin
+  x := READI;
+  y := READI;
+  call Swap(x, y);
+  call WRITEI(x); call WRITELN;
+  call WRITEI(y); call WRITELN
+end.
+\end{lstlisting}
+
+\subsection{Mã RISC-V sinh ra}
+Nguyên văn tệp run/swap.asm do lệnh \texttt{./kplc tests/swap.kpl run/swap.asm} sinh ra (in thành hai cột):
+
+\noindent\begin{minipage}[t]{0.48\linewidth}
+\begin{lstlisting}[style=asm,texcl=false]
+.data
+X:  .word 0
+Y:  .word 0
+.text
+main:
+    mv fp, sp
+    li a7, 5
+    ecall
+    la t0, X
+    sw a0, 0(t0)
+    li a7, 5
+    ecall
+    la t0, Y
+    sw a0, 0(t0)
+    la a0, X
+    la a1, Y
+    jal SWAP
+    la t0, X
+    lw a0, 0(t0)
+    li a7, 1
+    ecall
+    li a0, 10
+    li a7, 11
+    ecall
+    la t0, Y
+    lw a0, 0(t0)
+    li a7, 1
+    ecall
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\begin{lstlisting}[style=asm,texcl=false]
+    li a0, 10
+    li a7, 11
+    ecall
+    li a7, 10
+    ecall
+
+SWAP:
+    addi sp, sp, -32
+    sw ra, 28(sp)
+    sw fp, 24(sp)
+    addi fp, sp, 32
+    sw a0, -12(fp)
+    sw a1, -16(fp)
+    lw t0, -12(fp)
+    lw t0, 0(t0)
+    sw t0, -20(fp)
+    lw t0, -16(fp)
+    lw t0, 0(t0)
+    lw t1, -12(fp)
+    sw t0, 0(t1)
+    lw t0, -20(fp)
+    lw t1, -16(fp)
+    sw t0, 0(t1)
+    lw ra, -4(fp)
+    mv sp, fp
+    lw fp, -8(fp)
+    ret
+\end{lstlisting}
+\end{minipage}
+
+\subsection{Đối chiếu KPL và RISC-V}
+{\small
+\begin{tabularx}{\linewidth}{|L{3.4cm}|L{4.6cm}|Y|}
+\hline\hdr \textbf{Dòng KPL} & \textbf{Mã RISC-V tương ứng} & \textbf{Giải thích}\\\hline
+x := READI & \texttt{li a7, 5\newline ecall\newline la t0, X\newline sw a0, 0(t0)} & Dịch vụ 5 đọc số nguyên vào a0; a0 được ghi thẳng vào X (đã bỏ lệnh mv t0, a0).\\\hline
+y := READI & \texttt{li a7, 5\newline ecall\newline la t0, Y\newline sw a0, 0(t0)} & Tương tự, ghi vào Y.\\\hline
+call Swap(x, y) & \texttt{la a0, X\newline la a1, Y\newline jal SWAP} & a, b là tham biến nên truyền địa chỉ của X, Y (la) qua a0, a1. Không có thanh ghi nào đang sống nên không cất gì; Swap khai báo ở mức chương trình nên không có liên kết tĩnh.\\\hline
+Đầu thủ tục Swap & \texttt{addi sp, sp, -32\newline sw ra, 28(sp)\newline sw fp, 24(sp)\newline addi fp, sp, 32\newline sw a0, -12(fp)\newline sw a1, -16(fp)} & Prologue: khung 5 từ = 20 byte, làm tròn 32. Cất ra, fp cũ, rồi cất hai tham số (địa chỉ X, Y) vào khung.\\\hline
+tmp := a & \texttt{lw t0, -12(fp)\newline lw t0, 0(t0)\newline sw t0, -20(fp)} & Lấy địa chỉ trong a, đọc gián tiếp được giá trị X, ghi vào tmp ở $-20$(fp).\\\hline
+a := b & \texttt{lw t0, -16(fp)\newline lw t0, 0(t0)\newline lw t1, -12(fp)\newline sw t0, 0(t1)} & t0 = giá trị Y (gián tiếp qua b); t1 = địa chỉ trong a; ghi t0 vào X.\\\hline
+b := tmp & \texttt{lw t0, -20(fp)\newline lw t1, -16(fp)\newline sw t0, 0(t1)} & t0 = tmp; t1 = địa chỉ trong b; ghi vào Y.\\\hline
+Cuối thủ tục Swap & \texttt{lw ra, -4(fp)\newline mv sp, fp\newline lw fp, -8(fp)\newline ret} & Epilogue: nạp ra, giải phóng khung, khôi phục fp của main, trở về.\\\hline
+call WRITEI(x); call WRITELN & \texttt{la t0, X\newline lw a0, 0(t0)\newline li a7, 1\newline ecall\newline li a0, 10\newline li a7, 11\newline ecall} & Giá trị X nạp thẳng vào a0 (lệnh lw đổi đích từ t0 sang a0), dịch vụ 1 in số; WRITELN in ký tự 10 bằng dịch vụ 11.\\\hline
+\end{tabularx}}
+
+\subsection{Khung của Swap}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Offset so với fp (hoặc sp)} & \textbf{Nội dung}\\\hline
+$-4$(fp) = 28(sp) & ra (địa chỉ lệnh sau jal SWAP trong main)\\\hline
+$-8$(fp) = 24(sp) & fp cũ của main (liên kết động)\\\hline
+$-12$(fp) = 20(sp) & a: địa chỉ của X\\\hline
+$-16$(fp) = 16(sp) & b: địa chỉ của Y\\\hline
+$-20$(fp) = 12(sp) & tmp\\\hline
+$-24$ … $-32$(fp) = 8 … 0(sp) & Không dùng (đệm để khung là bội của 16)\\\hline
+\end{tabularx}
+
+a và b khai báo với var nên là tham biến: bên gọi truyền \texttt{la a0, X} và \texttt{la a1, Y}, tức địa chỉ của X, Y trong .data, chứ không phải giá trị. Vì vậy ô $-12$(fp) và $-16$(fp) chứa địa chỉ, và mỗi lần dùng a, b phải qua hai bước. Đọc gián tiếp: \texttt{lw t0, -12(fp)} rồi \texttt{lw t0, 0(t0)} (trong tmp := a), \texttt{lw t0, -16(fp)} rồi \texttt{lw t0, 0(t0)} (trong a := b). Ghi gián tiếp: \texttt{lw t1, -12(fp)} rồi \texttt{sw t0, 0(t1)} (a := b ghi vào X), \texttt{lw t1, -16(fp)} rồi \texttt{sw t0, 0(t1)} (b := tmp ghi vào Y). Các lệnh sw qua địa chỉ này thay đổi chính X, Y của chương trình chính, nên sau khi Swap trở về hai biến đã đổi chỗ. Nếu truyền giá trị, Swap chỉ đổi chỗ hai bản sao trong khung của nó và X, Y không đổi.
+
+\subsection{Kết quả chạy trên RARS}
+Chạy run/swap.asm trên RARS (RV32IM), nhập 3 rồi 7, chương trình in ra 7 rồi 3:
+
+\begin{center}
+\includegraphics[width=0.75\linewidth]{rars_run.png}
+\end{center}
+
+% ================== 4 ==================
+\section{So sánh kích thước mã RISC-V}
+
+\hd{Ít nhất ba phiên bản; V0 là bản chạy đúng đầu tiên. Kích thước tính bằng số lệnh máy sau khi RARS khai triển lệnh giả (cột Basic), mỗi lệnh 4 byte. So sánh trên càng nhiều chương trình càng tốt, tối thiểu 5.}
+
+\subsection{Các phiên bản}
+\begin{tabularx}{\linewidth}{|L{2cm}|Y|L{4.2cm}|}
+\hline\hdr \textbf{Phiên bản} & \textbf{Cải tiến so với bản trước (thuật toán)} & \textbf{Cách chạy (tham số, tag Git)}\\\hline
+V0 & Dịch trực tiếp, chưa tối ưu & \\\hline
+V1 & & \\\hline
+V2 & & \\\hline
+\end{tabularx}
+
+\subsection{Kích thước mã}
+\begin{tabularx}{\linewidth}{|Y|L{2.2cm}|L{2.2cm}|L{2.2cm}|L{3.4cm}|}
+\hline\hdr \textbf{Chương trình KPL} & \textbf{V0 (byte)} & \textbf{V1 (byte)} & \textbf{V2 (byte)} & \textbf{Giảm từ V0 đến V2 (\%)}\\\hline
+swap.kpl & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+Tổng & & & & \\\hline
+\end{tabularx}
+
+\hd{Chèn biểu đồ cột: trục ngang là chương trình, mỗi phiên bản một màu.}
+
+\subsection{Phân tích từng cải tiến}
+\hd{Với mỗi cải tiến: mô tả thuật toán, trích mã trước và sau cho cùng một câu lệnh KPL, giải thích vì sao ngữ nghĩa không đổi, nêu trường hợp không áp dụng được.}
+\begin{tabularx}{\linewidth}{|Y|Y|}
+\hline\hdr \textbf{Trước (V0)} & \textbf{Sau (V1)}\\\hline
+ & \\[2cm]\hline
+\end{tabularx}
+
+% ================== Thang điểm ==================
+\begin{vungxoa}
+\section*{\color{xoa}Thang điểm (tham khảo, xóa khi nộp)}
+\begin{tabularx}{\linewidth}{|Y|L{2.5cm}|}
+\hline\rowcolor{xoabg} \textbf{Phần} & \textbf{Điểm}\\\hline
+\itshape Báo cáo (mục 1–4) & \itshape 30\\\hline
+\itshape Slides trình bày rõ thuật toán sinh mã và tối ưu & \itshape 25\\\hline
+\itshape Demo trên RARS & \itshape 15\\\hline
+\itshape Thuyết trình & \itshape 10\\\hline
+\itshape Vấn đáp, kể cả về phần AI làm & \itshape 20\\\hline
+\end{tabularx}
+\end{vungxoa}
+
+% ================== Phụ lục ==================
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\titleformat{\section}{\large\bfseries\color{heading}}{Phụ lục \thesection.}{0.5em}{}
+
+\begin{vungxoa}
+\titleformat{\section}{\large\bfseries\color{xoa}}{Phụ lục \thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{xoa}}{\thesubsection.}{0.5em}{}
+\section{Gợi ý cách dịch (tham khảo, xóa khi nộp)}
+
+Đây là một cách làm đơn giản, đã chạy thử trên RARS 1.6; bạn có thể dùng hoặc thay bằng thiết kế riêng. Gợi ý chỉ là cách dịch thẳng, chưa tối ưu. Từ khóa KPL viết thường; tên thủ tục, hàm có sẵn (READI, WRITEI, WRITELN, …) giữ nguyên chữ hoa như trong bảng ký hiệu của trình biên dịch.
+
+\subsection{Chương trình ví dụ}
+Các mục sau dùng chương trình IncDemo. Thủ tục Inc cộng d vào biến a: a là tham biến (var) nên phép gán a := a + d thay đổi chính biến x của chương trình chính; d là tham trị nên chỉ nhận giá trị 5. Nhập 3 thì chương trình in ra 8.
+\begin{lstlisting}
+program IncDemo;
+var x : integer;
+
+procedure Inc(var a : integer; d : integer);
+begin
+  a := a + d
+end;
+
+begin
+  x := READI;
+  call Inc(x, 5);
+  call WRITEI(x); call WRITELN
+end.
+\end{lstlisting}
+
+Mã RISC-V đầy đủ tương ứng (chạy được ngay trên RARS):
+\begin{lstlisting}[style=xoa,style=asm]
+.data
+x:  .word 0
+.text
+main:
+    mv   fp, sp
+    # x := READI
+    li   a7, 5
+    ecall
+    la   t0, x
+    sw   a0, 0(t0)
+    # call Inc(x, 5)
+    la   a0, x            # var: truyền địa chỉ của x
+    li   a1, 5            # tham trị: truyền giá trị 5
+    jal  Inc
+    # call WRITEI(x)
+    la   t0, x
+    lw   a0, 0(t0)
+    li   a7, 1
+    ecall
+    # call WRITELN
+    li   a0, 10
+    li   a7, 11
+    ecall
+    # kết thúc chương trình
+    li   a7, 10
+    ecall
+
+Inc:
+    addi sp, sp, -16      # cấp phát khung 16 byte
+    sw   ra, 12(sp)       # = -4(fp)
+    sw   fp, 8(sp)        # = -8(fp), liên kết động
+    addi fp, sp, 16       # fp = đáy khung
+    sw   a0, -12(fp)      # a = địa chỉ của x
+    sw   a1, -16(fp)      # d = 5
+    # a := a + d
+    lw   t0, -12(fp)      # t0 = địa chỉ của x
+    lw   t0, 0(t0)        # t0 = x (truy cập gián tiếp)
+    lw   t1, -16(fp)      # t1 = d
+    add  t0, t0, t1       # t0 = x + d
+    lw   t1, -12(fp)      # t1 = địa chỉ của x
+    sw   t0, 0(t1)        # x := x + d
+    lw   ra, -4(fp)
+    mv   sp, fp           # giải phóng khung
+    lw   fp, -8(fp)       # khôi phục fp của bên gọi
+    ret
+\end{lstlisting}
+
+\subsection{Khung thủ tục}
+Khung của Inc có 16 byte: $-4$(fp) chứa ra, $-8$(fp) chứa fp cũ (liên kết động), $-12$(fp) chứa tham số a, $-16$(fp) chứa tham số d; biến cục bộ, nếu có, đặt tiếp ở $-20$(fp), $-24$(fp), … Kích thước khung làm tròn lên bội của 16. Bốn lệnh đầu của Inc là prologue, bốn lệnh cuối là epilogue; mọi thủ tục đều có cặp này, chỉ khác kích thước khung.
+
+\subsection{Biểu thức}
+Dùng t0, t1, … như ngăn xếp: biến đếm top; nạp giá trị vào t(top) rồi tăng top; phép toán hai ngôi gộp t(top$-$2) và t(top$-$1) vào t(top$-$2) rồi giảm top. Trong Inc, biểu thức a + d sinh ra: nạp a vào t0, nạp d vào t1, add t0, t0, t1. Ví dụ khác, x := (x + 2) * y với x, y toàn cục:
+\begin{lstlisting}[style=xoa,style=asm]
+    la   t0, x
+    lw   t0, 0(t0)        # t0 = x
+    li   t1, 2
+    add  t0, t0, t1       # t0 = x + 2
+    la   t1, y
+    lw   t1, 0(t1)        # t1 = y
+    mul  t0, t0, t1       # t0 = (x + 2) * y
+    la   t1, x
+    sw   t0, 0(t1)        # x := t0
+\end{lstlisting}
+
+\subsection{Điều kiện và vòng lặp}
+Nhảy khi điều kiện sai: = dùng bne, != dùng beq, < dùng bge, <= dùng bgt, > dùng ble, >= dùng blt. Ví dụ while i < n do i := i + 1 với i, n toàn cục:
+\begin{lstlisting}[style=xoa,style=asm]
+L1:
+    la   t0, i
+    lw   t0, 0(t0)
+    la   t1, n
+    lw   t1, 0(t1)
+    bge  t0, t1, L2       # i >= n thì thoát
+    la   t0, i
+    lw   t0, 0(t0)
+    addi t0, t0, 1
+    la   t1, i
+    sw   t0, 0(t1)
+    j    L1
+L2:
+\end{lstlisting}
+Câu lệnh if c then s1 else s2: nhảy sang nhãn Else khi c sai, sinh s1, j EndIf, nhãn Else, sinh s2, nhãn EndIf. Vòng for i := lo to hi do s: gán i := lo, nhãn đầu vòng, nhảy ra khi i > hi, sinh s, tăng i, nhảy về đầu vòng. Nhãn sinh từ một bộ đếm (L1, L2, …) để không trùng.
+
+\subsection{Gọi thủ tục, tham trị và tham biến}
+Xem lời gọi call Inc(x, 5) trong A.1. Bên gọi đặt tham số vào a0, a1, …: tham biến truyền địa chỉ (la a0, x), tham trị truyền giá trị (li a1, 5), rồi jal. Bên bị gọi cất tham số vào khung ngay sau prologue. Đọc hoặc ghi tham biến cần hai bước: lw lấy địa chỉ từ khung, rồi lw hoặc sw qua địa chỉ đó. Hàm trả giá trị qua a0. Gọi hàm giữa biểu thức thì cất các thanh ghi t đang dùng vào ngăn xếp trước jal và nạp lại sau đó.
+
+\subsection{Mảng}
+Mảng toàn cục var arr : array(.10.) of integer khai báo arr: .space 40; địa chỉ phần tử arr(.i.) là arr + i $\times$ 4. Mảng cục bộ có địa chỉ gốc fp cộng offset.
+\begin{lstlisting}[style=xoa,style=asm]
+    # arr(.i.) := 7
+    la   t0, arr
+    la   t1, i
+    lw   t1, 0(t1)
+    slli t1, t1, 2        # i * 4
+    add  t0, t0, t1
+    li   t1, 7
+    sw   t1, 0(t0)
+\end{lstlisting}
+
+\subsection{Vào/ra và khung chương trình}
+READI: a7 = 5, kết quả ở a0. READC: a7 = 12, kết quả ở a0. WRITEI: a0 = giá trị, a7 = 1. WRITEC: a0 = mã ký tự, a7 = 11. WRITELN: a0 = 10, a7 = 11. Kết thúc: a7 = 10. Mỗi dịch vụ gọi bằng ecall. RARS chạy từ lệnh đầu tiên của .text, nên như trong A.1: thân chương trình chính sinh trước, kết thúc bằng lời gọi thoát, rồi mới đến các thủ tục.
+
+\subsection{Liên kết tĩnh (không bắt buộc)}
+Liên kết động là fp cũ ở $-8$(fp), trỏ tới khung của bên gọi. Liên kết tĩnh trỏ tới khung của thủ tục bao ngoài, nơi thủ tục được khai báo; chỉ cần khi thủ tục lồng nhau truy cập biến của thủ tục ngoài. Ví dụ q và r cùng khai báo trong p, r gọi q: liên kết động của q trỏ tới r, liên kết tĩnh trỏ tới p; q đọc biến x của p bằng lw t0, SL(fp) rồi lw t1, X\_OFF(t0). Nếu không hỗ trợ thủ tục lồng nhau và biến toàn cục nằm trong .data thì bỏ hẳn liên kết tĩnh.
+\end{vungxoa}
+
+\titleformat{\section}{\large\bfseries\color{heading}}{Phụ lục \thesection.}{0.5em}{}
+\section{Minh chứng sử dụng AI}
+\hd{Liệt kê P1, P2, …: link hoặc ảnh chụp hội thoại, prompt chính, ghi chú ngắn.}
+
+\section{Hướng dẫn biên dịch và chạy}
+\hd{Lệnh biên dịch trình biên dịch KPL, lệnh sinh mã cho từng phiên bản, cách chạy trên RARS.}
+
+\section{Mã RISC-V đầy đủ}
+\hd{Tệp .s đầy đủ sinh ra cho swap.kpl (nếu không đặt hết ở mục 3.2).}
+
+\end{document}
