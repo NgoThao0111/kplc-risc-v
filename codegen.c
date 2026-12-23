@@ -711,6 +711,13 @@ Instruction* genBle(void) {
   Register a = popReg();
   return emitBranch(codeBlock, OP_BLE, a, b, "");
 }
+
+/* đỉnh = đỉnh + imm (addi, không cần nạp hằng vào thanh ghi khác) */
+void genAddi(int imm) {
+  Register r = topReg();
+  emitI(codeBlock, OP_ADDI, r, r, imm);
+}
+
 /******************* vào/ra ******************************/
 
 /* READI/READC: kết quả ở a0, chuyển vào thanh ghi tạm.

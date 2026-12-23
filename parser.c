@@ -534,8 +534,7 @@ void compileForSt(void) {
 
   // i := i + 1
   genLValueValue(var);
-  genLoadConstant(1);
-  genAdd();
+  genAddi(1);
   genLValueStore(var);
 
   genJ(beginLoop);

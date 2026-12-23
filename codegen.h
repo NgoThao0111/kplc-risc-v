@@ -79,6 +79,7 @@ void genLoadConstant(WORD constant);
 void genLoadIndirect(void);
 void genScale(int elementSize);
 void genAdd(void);
+void genAddi(int imm);
 void genSub(void);
 void genMul(void);
 void genDiv(void);
