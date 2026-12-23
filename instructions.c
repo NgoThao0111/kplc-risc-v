@@ -5,6 +5,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "instructions.h"
 
 #define MAX_BLOCK 50
@@ -106,12 +107,12 @@ Instruction* emitI(CodeBlock* cb, OpCode op, Register rd, Register rs1, int imm)
   return emitCode(cb, &in); 
 }
 
-Instruction* emitLW(CodeBlock* cb, Register rd, int off, Register base) {
+Instruction* emitLw(CodeBlock* cb, Register rd, int off, Register base) {
   Instruction in = makeInstruction(OP_LW, rd, base, R_NONE, off, NULL);
   return emitCode(cb, &in);
 }
 
-Instruction* emitSW(CodeBlock* cb, Register src, int off, Register base) {
+Instruction* emitSw(CodeBlock* cb, Register src, int off, Register base) {
   Instruction in = makeInstruction(OP_SW, src, base, R_NONE, off, NULL);
   return emitCode(cb, &in);
 }

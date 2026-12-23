@@ -1,4 +1,4 @@
-/* 
+/*
  * @copyright (c) 2008, Hedspi, Hanoi University of Technology
  * @author Huu-Duc Nguyen
  * @version 1.0
@@ -10,18 +10,19 @@
 #include "symtab.h"
 #include "instructions.h"
 
-#define RESERVED_WORDS 4
-
-#define PROCEDURE_PARAM_COUNT(proc) (proc->procAttrs->numOfParams)
-#define PROCEDURE_SCOPE(proc) (proc->procAttrs->scope)
-#define PROCEDURE_FRAME_SIZE(proc) (proc->procAttrs->scope->frameSize)
-
-#define FUNCTION_PARAM_COUNT(func) (func->funcAttrs->numOfParams)
-#define FUNCTION_SCOPE(func) (func->funcAttrs->scope)
-#define FUNCTION_FRAME_SIZE(func) (func->funcAttrs->scope->frameSize)
+/* Khung của thủ tục/hàm (tính theo từ, 1 từ = 4 byte, so với fp):
+ *   từ 0  : -4(fp)   ra
+ *   từ 1  : -8(fp)   fp cũ (liên kết động)
+ *   từ 2  : -12(fp)  liên kết tĩnh (chỉ có ở thủ tục lồng trong thủ tục/hàm khác)
+ *   tiếp  :          giá trị trả về (chỉ có ở hàm)
+ *   tiếp  :          tham số, rồi biến cục bộ
+ * Biến của chương trình chính là biến toàn cục, đặt trong .data.
+ */
+#define RESERVED_WORDS 2
+#define WORD_SIZE 4
+#define STATIC_LINK_INDEX RESERVED_WORDS
 
 #define PROGRAM_SCOPE(prog) (prog->progAttrs->scope)
-#define PROGRAM_FRAME_SIZE(prog) (prog->progAttrs->scope->frameSize)
 
 #define VARIABLE_OFFSET(var) (var->varAttrs->localOffset)
 #define VARIABLE_SCOPE(var) (var->varAttrs->scope)
@@ -29,68 +30,66 @@
 #define PARAMETER_OFFSET(param) (param->paramAttrs->localOffset)
 #define PARAMETER_SCOPE(param) (param->paramAttrs->scope)
 
-#define RETURN_VALUE_OFFSET 0
-#define DYNAMIC_LINK_OFFSET 1
-#define RETURN_ADDRESS_OFFSET 2
-#define STATIC_LINK_OFFSET 3
-
 int computeNestedLevel(Scope* scope);
+int hasStaticLink(Scope* scope);
+void reserveFrameSlots(Object* owner);
+void declareGlobalVariables(void);
+CodeAddress newProcedureLabel(char* name);
 
 void genVariableAddress(Object* var);
 void genVariableValue(Object* var);
+void genVariableStore(Object* var);
 
-void genParameterAddress(Object* param); 
+void genParameterAddress(Object* param);
 void genParameterValue(Object* param);
+void genParameterStore(Object* param);
 
 void genReturnValueAddress(Object* func);
 void genReturnValueValue(Object* func);
+void genReturnValueStore(Object* func);
 
+void genLValueAddress(Object* lvalue);
+void genLValueValue(Object* lvalue);
+void genLValueStore(Object* lvalue);
+void genLValueFree(Object* lvalue);
+
+void genBlockEntry(void);
+void genEpilogueProcedure(void);
+void genEpilogueFunction(void);
+
+void genCallBegin(void);
+void genCallEnd(int hasResult);
+void genArgument(void);
+void genStaticLink(int level);
 void genPredefinedProcedureCall(Object* proc);
 void genProcedureCall(Object* proc);
-
 void genPredefinedFunctionCall(Object* func);
 void genFunctionCall(Object* func);
 
-void genEcall();
-void genLi(Register regCode, int value);
+void genEcall(void);
+void genLi(Register rd, int v);
 void genLabel(const char* l);
 void genSyscall(int v);
 
-void genLA(int level, int offset);
-void genLV(int level, int offset);
-void genLC(WORD constant);
-void genLI(void);
-void genINT(int delta);
-void genDCT(int delta);
+CodeAddress genNewLabel(void);
 Instruction* genJ(CodeAddress label);
-Instruction* genFJ(CodeAddress label);
-void genHL(void);
-void genST(void);
-void genCALL(int level, CodeAddress label);
-void genEP(void);
-void genEF(void);
-void genRC(void);
-void genRI(void);
-void genWRC(void);
-void genWRI(void);
-void genWLN(void);
-void genAD(void);
-void genSB(void);
-void genML(void);
-void genDV(void);
-void genNEG(void);
-void genCV(void);
-void genEQ(void);
-void genNE(void);
-void genGT(void);
-void genGE(void);
-void genLT(void);
-void genLE(void);
-
 void updateJ(Instruction* jmp, CodeAddress label);
-void updateFJ(Instruction* jmp, CodeAddress label);
 
-CodeAddress getCurrentCodeAddress(void);
+void genLoadConstant(WORD constant);
+void genLoadIndirect(void);
+void genScale(int elementSize);
+void genAdd(void);
+void genSub(void);
+void genMul(void);
+void genDiv(void);
+void genNeg(void);
+Instruction* genBeq(void);
+Instruction* genBne(void);
+Instruction* genBlt(void);
+Instruction* genBge(void);
+Instruction* genBgt(void);
+Instruction* genBle(void);
+
 int isPredefinedProcedure(Object* proc);
 int isPredefinedFunction(Object* func);
 

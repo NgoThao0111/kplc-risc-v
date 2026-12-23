@@ -1,14 +1,23 @@
-/* 
+/*
  * @copyright (c) 2008, Hedspi, Hanoi University of Technology
  * @author Huu-Duc Nguyen
  * @version 1.0
  */
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "reader.h"
 #include "codegen.h"
 
 #define CODE_SIZE 10000
+#define MAX_TEMP_REGS 7        /* t0..t6 */
+#define MAX_ARG_REGS 8         /* a0..a7 */
+#define MAX_CALL_DEPTH 100
+#define MAX_GLOBALS 500
+#define MAX_PROCS 500
+#define LABEL_LEN 32
+
 extern SymTab* symtab;
 
 extern Object* readiFunction;
@@ -17,7 +26,206 @@ extern Object* writeiProcedure;
 extern Object* writecProcedure;
 extern Object* writelnProcedure;
 
-CodeBlock* codeBlock;
+CodeBlock* codeBlock;          /* khối mã đang sinh */
+CodeBlock* mainBlock;          /* thân chương trình chính (main) */
+CodeBlock* subBlock;           /* các thủ tục, hàm */
+
+/* t0..t(top-1) là stack thanh ghi tạm của biểu thức */
+int top = 0;
+/* a0..a(argTop-1) đang giữ đối số của lời gọi chưa thực hiện */
+int argTop = 0; 
+/* bộ đếm nhãn L1, L2, ... */
+int labelCount = 0;
+
+/* trạng thái thanh ghi được cất trước mỗi lời gọi thủ tục/hàm */
+struct { int top; int argTop; } callStack[MAX_CALL_DEPTH];
+int callDepth = 0;
+
+/* biến toàn cục (khai báo trong .data) */
+Object* globalObjs[MAX_GLOBALS];
+char globalLabels[MAX_GLOBALS][LABEL_LEN];
+int globalSizes[MAX_GLOBALS];
+int globalCount = 0;
+
+/* nhãn của các thủ tục, hàm; codeAddress của thủ tục/hàm là chỉ số trong bảng này */
+char procLabels[MAX_PROCS][LABEL_LEN];
+int procCount = 0;
+
+/******************* tiện ích ******************************/
+
+void codegenError(const char* msg) {
+  fprintf(stderr, "kplc: %s\n", msg);
+  exit(-1);
+}
+
+static void genRead(int service);
+
+Register tempReg(int i) { return (Register) (R_T0 + i); }
+Register argReg(int i) { return (Register) (R_A0 + i); }
+
+Register pushReg(void) {
+  if (top >= MAX_TEMP_REGS)
+    codegenError("expression too complex: out of temporary registers t0-t6");
+  return tempReg(top++);
+}
+
+Register popReg(void) { return tempReg(--top); }
+Register topReg(void) { return tempReg(top - 1); }
+
+Instruction* lastInstruction(void) {
+  if (codeBlock->codeCount == 0) return NULL;
+  return &codeBlock->code[codeBlock->codeCount - 1];
+}
+
+int isProducer(OpCode op) {
+  switch (op) {
+  case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV:
+  case OP_ADDI: case OP_SLLI:
+  case OP_LI: case OP_LA: case OP_MV: case OP_NEG:
+  case OP_LW:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+/* Lấy giá trị ở đỉnh để ghi vào bộ nhớ (chưa giảm top).
+ * Nếu lệnh vừa sinh là "mv t(top-1), a0" (kết quả của hàm, READI, READC)
+ * thì bỏ lệnh đó và ghi thẳng a0. */
+static Register valueReg(void) {
+  Register r = topReg();
+  Instruction* last = lastInstruction();
+  if (last != NULL && last->op == OP_MV && last->rd == r && last->rs1 == R_A0) {
+    codeBlock->codeCount--;
+    return R_A0;
+  }
+  return r;
+}
+
+/* Thanh ghi tạm để tính địa chỉ khi ghi giá trị value */
+static Register scratchReg(Register value) {
+  if (value == R_A0) return topReg();      /* t(top-1) đã rảnh */
+  if (top >= MAX_TEMP_REGS)
+    codegenError("expression too complex: out of temporary registers t0-t6");
+  return tempReg(top);
+}
+
+/* Chuyển giá trị ở đỉnh vào thanh ghi target rồi bỏ khỏi đỉnh.
+ * Nếu lệnh vừa sinh tạo ra giá trị đó thì ghi thẳng vào target. */
+static void genMoveTop(Register target) {
+  Register r = popReg();
+  Instruction* last = lastInstruction();
+  if (last != NULL && isProducer(last->op) && last->rd == r) {
+    if (last->op == OP_MV && last->rs1 == target)
+      codeBlock->codeCount--;               /* mv a0, a0 */
+    else last->rd = target;
+  } else emitMv(codeBlock, target, r);
+}
+
+static int isGlobalScope(Scope* scope) {
+  return scope->owner->kind == OBJ_PROGRAM;
+}
+
+/* offset (byte, so với fp) của từ thứ index trong khung */
+static int slotOffset(int index) {
+  return -WORD_SIZE * (index + 1);
+}
+
+/* địa chỉ thấp nhất của biến; phần tử 0 của mảng nằm ở đó */
+static int variableOffset(Object* var) {
+  return -WORD_SIZE * (VARIABLE_OFFSET(var) + sizeOfType(var->varAttrs->type));
+}
+
+static int returnValueIndex(Scope* scope) {
+  return RESERVED_WORDS + hasStaticLink(scope);
+}
+
+static int frameBytes(Scope* scope) {
+  int bytes = scope->frameSize * WORD_SIZE;
+  return (bytes + 15) / 16 * 16;
+}
+
+static Scope* ownerScope(Object* owner) {
+  if (owner->kind == OBJ_FUNCTION) return owner->funcAttrs->scope;
+  return owner->procAttrs->scope;
+}
+
+static ObjectNode* ownerParams(Object* owner) {
+  if (owner->kind == OBJ_FUNCTION) return owner->funcAttrs->paramList;
+  return owner->procAttrs->paramList;
+}
+
+static CodeAddress ownerAddress(Object* owner) {
+  if (owner->kind == OBJ_FUNCTION) return owner->funcAttrs->codeAddress;
+  return owner->procAttrs->codeAddress;
+}
+
+/* Nhãn dạng L<số> dành cho lệnh nhảy */
+static int isBranchLabel(const char* name) {
+  int i;
+  if (name[0] != 'L' || name[1] == '\0') return 0;
+  for (i = 1; name[i] != '\0'; i++)
+    if (name[i] < '0' || name[i] > '9') return 0;
+  return 1;
+}
+
+static int isLabelTaken(const char* name) {
+  int i;
+  if (isBranchLabel(name) || strcmp(name, "main") == 0) return 1;
+  for (i = 0; i < globalCount; i++)
+    if (strcmp(globalLabels[i], name) == 0) return 1;
+  for (i = 0; i < procCount; i++)
+    if (strcmp(procLabels[i], name) == 0) return 1;
+  return 0;
+}
+
+static int isProcLabel(const char* name) {
+  int i;
+  for (i = 0; i < procCount; i++)
+    if (strcmp(procLabels[i], name) == 0) return 1;
+  return 0;
+}
+
+static const char* globalLabel(Object* var) {
+  int i;
+  for (i = 0; i < globalCount; i++)
+    if (globalObjs[i] == var) return globalLabels[i];
+  codegenError("unknown global variable");
+  return NULL;
+}
+
+/* Đưa vào reg địa chỉ khung của phạm vi cách phạm vi hiện tại level mức
+ * (đi theo liên kết tĩnh). Trả về thanh ghi chứa địa chỉ khung đó. */
+static Register genFrameBase(int level, Register reg) {
+  if (level == 0) return R_FP;
+  emitLw(codeBlock, reg, slotOffset(STATIC_LINK_INDEX), R_FP);
+  while (--level > 0)
+    emitLw(codeBlock, reg, slotOffset(STATIC_LINK_INDEX), reg);
+  return reg;
+}
+
+/* Các ô trong khung: địa chỉ, giá trị, ghi */
+static void genSlotAddress(int level, int offset) {
+  Register r = pushReg();
+  Register base = genFrameBase(level, r);
+  emitI(codeBlock, OP_ADDI, r, base, offset);
+}
+
+static void genSlotValue(int level, int offset) {
+  Register r = pushReg();
+  Register base = genFrameBase(level, r);
+  emitLw(codeBlock, r, offset, base);
+}
+
+static void genSlotStore(int level, int offset) {
+  Register v = valueReg();
+  Register base = R_FP;
+  if (level > 0) base = genFrameBase(level, scratchReg(v));
+  emitSw(codeBlock, v, offset, base);
+  top--;
+}
+
+/******************* bảng ký hiệu và khung ******************************/
 
 int computeNestedLevel(Scope* scope) {
   int level = 0;
@@ -29,78 +237,360 @@ int computeNestedLevel(Scope* scope) {
   return level;
 }
 
+/* Chỉ thủ tục/hàm lồng trong thủ tục/hàm khác mới cần liên kết tĩnh */
+int hasStaticLink(Scope* scope) {
+  return (scope->outer != NULL) && (scope->outer->owner->kind != OBJ_PROGRAM);
+}
+
+/* Gọi ngay sau khi khai báo thủ tục/hàm, trước khi khai báo tham số:
+ * dành chỗ cho liên kết tĩnh và giá trị trả về */
+void reserveFrameSlots(Object* owner) {
+  Scope* scope = ownerScope(owner);
+  if (hasStaticLink(scope)) scope->frameSize ++;
+  if (owner->kind == OBJ_FUNCTION) scope->frameSize ++;
+}
+
+/* Ghi nhận biến của chương trình chính vào .data */
+void declareGlobalVariables(void) {
+  ObjectNode* node;
+  Object* var;
+  Scope* scope = symtab->currentScope;
+
+  if (!isGlobalScope(scope)) return;
+  for (node = scope->objList; node != NULL; node = node->next) {
+    var = node->object;
+    if (var->kind != OBJ_VARIABLE) continue;
+    if (globalCount >= MAX_GLOBALS) codegenError("too many global variables");
+    globalObjs[globalCount] = var;
+    if (isBranchLabel(var->name))
+      sprintf(globalLabels[globalCount], "%s_", var->name);
+    else strcpy(globalLabels[globalCount], var->name);
+    globalSizes[globalCount] = sizeOfType(var->varAttrs->type) * WORD_SIZE;
+    globalCount ++;
+  }
+}
+
+/* Tạo nhãn không trùng cho thủ tục/hàm, trả về chỉ số của nhãn */
+CodeAddress newProcedureLabel(char* name) {
+  int n = 1;
+  if (procCount >= MAX_PROCS) codegenError("too many procedures");
+  strcpy(procLabels[procCount], name);
+  while (isLabelTaken(procLabels[procCount]))
+    sprintf(procLabels[procCount], "%s_%d", name, n++);
+  return procCount++;
+}
+
+/******************* biến, tham số, giá trị trả về ******************************/
+
 void genVariableAddress(Object* var) {
-  int level = computeNestedLevel(VARIABLE_SCOPE(var));
-  int offset = VARIABLE_OFFSET(var);
-  genLA(level, offset);
+  if (isGlobalScope(VARIABLE_SCOPE(var)))
+    emitLa(codeBlock, pushReg(), globalLabel(var));
+  else genSlotAddress(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
 }
 
 void genVariableValue(Object* var) {
-  int level = computeNestedLevel(VARIABLE_SCOPE(var));
-  int offset = VARIABLE_OFFSET(var);
-  genLV(level, offset);
+  Register r;
+  if (isGlobalScope(VARIABLE_SCOPE(var))) {
+    r = pushReg();
+    emitLa(codeBlock, r, globalLabel(var));
+    emitLw(codeBlock, r, 0, r);
+  } else genSlotValue(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
 }
 
+void genVariableStore(Object* var) {
+  Register v, a;
+  if (isGlobalScope(VARIABLE_SCOPE(var))) {
+    v = valueReg();
+    a = scratchReg(v);
+    emitLa(codeBlock, a, globalLabel(var));
+    emitSw(codeBlock, v, 0, a);
+    top--;
+  } else genSlotStore(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
+}
+
+/* tham trị: địa chỉ ô trong khung; tham biến: địa chỉ cất trong ô */
 void genParameterAddress(Object* param) {
   int level = computeNestedLevel(PARAMETER_SCOPE(param));
-  int offset = PARAMETER_OFFSET(param);
-  genLA(level, offset);
+  int offset = slotOffset(PARAMETER_OFFSET(param));
+  if (param->paramAttrs->kind == PARAM_REFERENCE)
+    genSlotValue(level, offset);
+  else genSlotAddress(level, offset);
 }
 
+/* nội dung ô trong khung (với tham biến là địa chỉ, cần genLoadVariable để lấy giá trị) */
 void genParameterValue(Object* param) {
+  genSlotValue(computeNestedLevel(PARAMETER_SCOPE(param)), slotOffset(PARAMETER_OFFSET(param)));
+}
+
+void genParameterStore(Object* param) {
   int level = computeNestedLevel(PARAMETER_SCOPE(param));
-  int offset = PARAMETER_OFFSET(param);
-  genLV(level, offset);
+  int offset = slotOffset(PARAMETER_OFFSET(param));
+  Register v, a, base;
+
+  if (param->paramAttrs->kind == PARAM_VALUE) {
+    genSlotStore(level, offset);
+  } else {
+    v = valueReg();
+    a = scratchReg(v);
+    base = genFrameBase(level, a);
+    emitLw(codeBlock, a, offset, base);     /* a = địa chỉ của biến thực sự */
+    emitSw(codeBlock, v, 0, a);
+    top--;
+  }
 }
 
 void genReturnValueAddress(Object* func) {
-  int level = computeNestedLevel(FUNCTION_SCOPE(func));
-  int offset = RETURN_VALUE_OFFSET;
-  genLA(level, offset);
+  Scope* scope = func->funcAttrs->scope;
+  genSlotAddress(computeNestedLevel(scope), slotOffset(returnValueIndex(scope)));
 }
 
 void genReturnValueValue(Object* func) {
-  int level = computeNestedLevel(FUNCTION_SCOPE(func));
-  int offset = RETURN_VALUE_OFFSET;
-  genLV(level, offset);
+  Scope* scope = func->funcAttrs->scope;
+  genSlotValue(computeNestedLevel(scope), slotOffset(returnValueIndex(scope)));
+}
+
+void genReturnValueStore(Object* func) {
+  Scope* scope = func->funcAttrs->scope;
+  genSlotStore(computeNestedLevel(scope), slotOffset(returnValueIndex(scope)));
+}
+
+/******************* vế trái của phép gán ******************************/
+/* Với phần tử mảng, compileLValue đã đưa địa chỉ phần tử vào đỉnh;
+ * với biến đơn, tham số, tên hàm thì chưa sinh gì. */
+
+static int isArrayLValue(Object* lvalue) {
+  return (lvalue->kind == OBJ_VARIABLE) && (lvalue->varAttrs->type->typeClass == TP_ARRAY);
+}
+
+void genLValueAddress(Object* lvalue) {
+  switch (lvalue->kind) {
+  case OBJ_VARIABLE:
+    if (!isArrayLValue(lvalue)) genVariableAddress(lvalue);
+    break;
+  case OBJ_PARAMETER:
+    genParameterAddress(lvalue);
+    break;
+  case OBJ_FUNCTION:
+    genReturnValueAddress(lvalue);
+    break;
+  default:
+    break;
+  }
+}
+
+void genLValueValue(Object* lvalue) {
+  Register r;
+  switch (lvalue->kind) {
+  case OBJ_VARIABLE:
+    if (isArrayLValue(lvalue)) {
+      r = pushReg();
+      emitLw(codeBlock, r, 0, tempReg(top - 2));
+    } else genVariableValue(lvalue);
+    break;
+  case OBJ_PARAMETER:
+    genParameterValue(lvalue);
+    if (lvalue->paramAttrs->kind == PARAM_REFERENCE) {
+      Register r = topReg();
+      emitLw(codeBlock, r, 0, r);
+    }
+    break;
+  case OBJ_FUNCTION:
+    genReturnValueValue(lvalue);
+    break;
+  default:
+    break;
+  }
+}
+
+/* Ghi giá trị ở đỉnh vào vế trái; địa chỉ phần tử mảng (nếu có) vẫn giữ lại */
+void genLValueStore(Object* lvalue) {
+  Register v;
+  switch (lvalue->kind) {
+  case OBJ_VARIABLE:
+    if (isArrayLValue(lvalue)) {
+      v = valueReg();
+      emitSw(codeBlock, v, 0, tempReg(top - 2));
+      top--;
+    } else genVariableStore(lvalue);
+    break;
+  case OBJ_PARAMETER:
+    genParameterStore(lvalue);
+    break;
+  case OBJ_FUNCTION:
+    genReturnValueStore(lvalue);
+    break;
+  default:
+    break;
+  }
+}
+
+/* Giải phóng thanh ghi giữ địa chỉ phần tử mảng */
+void genLValueFree(Object* lvalue) {
+  if (isArrayLValue(lvalue)) top--;
+}
+
+/******************* khung chương trình, thủ tục, hàm ******************************/
+
+/* Đầu thân chương trình chính / thủ tục / hàm */
+void genBlockEntry(void) {
+  Scope* scope = symtab->currentScope;
+  Object* owner = scope->owner;
+  ObjectNode* node;
+  int frame, i;
+
+  if (owner->kind == OBJ_PROGRAM) {
+    codeBlock = mainBlock;
+    genLabel("main");
+    emitMv(codeBlock, R_FP, R_SP);
+    return;
+  }
+
+  frame = frameBytes(scope);
+  genLabel(procLabels[ownerAddress(owner)]);
+  /* prologue */
+  emitI(codeBlock, OP_ADDI, R_SP, R_SP, -frame);
+  emitSw(codeBlock, R_RA, frame - WORD_SIZE, R_SP);
+  emitSw(codeBlock, R_FP, frame - 2 * WORD_SIZE, R_SP);
+  emitI(codeBlock, OP_ADDI, R_FP, R_SP, frame);
+  if (hasStaticLink(scope))
+    emitSw(codeBlock, R_T6, slotOffset(STATIC_LINK_INDEX), R_FP);
+  /* cất tham số vào khung */
+  for (node = ownerParams(owner), i = 0; node != NULL; node = node->next, i++) {
+    if (i >= MAX_ARG_REGS) codegenError("too many parameters (at most 8)");
+    emitSw(codeBlock, argReg(i), slotOffset(PARAMETER_OFFSET(node->object)), R_FP);
+  }
+}
+
+/* epilogue của thủ tục */
+void genEpilogueProcedure(void) {
+  emitLw(codeBlock, R_RA, -WORD_SIZE, R_FP);
+  emitMv(codeBlock, R_SP, R_FP);
+  emitLw(codeBlock, R_FP, -2 * WORD_SIZE, R_FP);
+  emitRet(codeBlock);
+}
+
+/* epilogue của hàm: giá trị trả về đặt vào a0 */
+void genEpilogueFunction(void) {
+  emitLw(codeBlock, R_A0, slotOffset(returnValueIndex(symtab->currentScope)), R_FP);
+  genEpilogueProcedure();
+}
+
+/******************* lời gọi thủ tục, hàm ******************************/
+
+/* Trước khi tính đối số: cất các thanh ghi t, a đang dùng vào ngăn xếp */
+void genCallBegin(void) {
+  int n = top + argTop;
+  int i;
+
+  if (callDepth >= MAX_CALL_DEPTH) codegenError("calls nested too deeply");
+  callStack[callDepth].top = top;
+  callStack[callDepth].argTop = argTop;
+  callDepth ++;
+
+  if (n > 0) {
+    emitI(codeBlock, OP_ADDI, R_SP, R_SP, -n * WORD_SIZE);
+    for (i = 0; i < top; i++)
+      emitSw(codeBlock, tempReg(i), i * WORD_SIZE, R_SP);
+    for (i = 0; i < argTop; i++)
+      emitSw(codeBlock, argReg(i), (top + i) * WORD_SIZE, R_SP);
+  }
+  top = 0;
+  argTop = 0;
+}
+
+/* Sau jal: lấy kết quả (nếu có) rồi nạp lại các thanh ghi đã cất */
+void genCallEnd(int hasResult) {
+  int savedTop, savedArgTop, n, i;
+
+  callDepth --;
+  savedTop = callStack[callDepth].top;
+  savedArgTop = callStack[callDepth].argTop;
+  n = savedTop + savedArgTop;
+
+  if (hasResult) {
+    if (savedTop >= MAX_TEMP_REGS)
+      codegenError("expression too complex: out of temporary registers t0-t6");
+    emitMv(codeBlock, tempReg(savedTop), R_A0);
+  }
+  if (n > 0) {
+    for (i = 0; i < savedTop; i++)
+      emitLw(codeBlock, tempReg(i), i * WORD_SIZE, R_SP);
+    for (i = 0; i < savedArgTop; i++)
+      emitLw(codeBlock, argReg(i), (savedTop + i) * WORD_SIZE, R_SP);
+    emitI(codeBlock, OP_ADDI, R_SP, R_SP, n * WORD_SIZE);
+  }
+  top = savedTop + hasResult;
+  argTop = savedArgTop;
+}
+
+/* Đối số vừa tính (ở đỉnh) chuyển vào thanh ghi a kế tiếp */
+void genArgument(void) {
+  if (argTop >= MAX_ARG_REGS) codegenError("too many arguments (at most 8)");
+  genMoveTop(argReg(argTop));
+  argTop ++;
+}
+
+/* Liên kết tĩnh của thủ tục được gọi truyền qua t6 */
+void genStaticLink(int level) {
+  if (level == 0) {
+    emitMv(codeBlock, R_T6, R_FP);
+    return;
+  }
+  emitLw(codeBlock, R_T6, slotOffset(STATIC_LINK_INDEX), R_FP);
+  while (--level > 0)
+    emitLw(codeBlock, R_T6, slotOffset(STATIC_LINK_INDEX), R_T6);
 }
 
 void genPredefinedProcedureCall(Object* proc) {
-  if (proc == writeiProcedure)
-    genWRI();
-  else if (proc == writecProcedure)
-    genWRC();
-  else if (proc == writelnProcedure)
-    genWLN();
+  if (proc == writeiProcedure) {
+    genMoveTop(R_A0);
+    genSyscall(1);
+  }
+  else if (proc == writecProcedure) {
+    genMoveTop(R_A0);
+    genSyscall(11);
+  }
+  else if (proc == writelnProcedure) {
+    genLi(R_A0, 10);
+    genSyscall(11);
+  }
 }
 
 void genProcedureCall(Object* proc) {
-  int level = computeNestedLevel(proc->procAttrs->scope->outer);
-  genCALL(level, proc->procAttrs->codeAddress);
+  Scope* scope = proc->procAttrs->scope;
+  if (hasStaticLink(scope))
+    genStaticLink(computeNestedLevel(scope->outer));
+  emitJal(codeBlock, procLabels[proc->procAttrs->codeAddress]);
+  genCallEnd(0);
 }
 
 void genPredefinedFunctionCall(Object* func) {
   if (func == readiFunction)
-    genRI();
+    genRead(5);
   else if (func == readcFunction)
-    genRC();
+    genRead(12);
 }
 
 void genFunctionCall(Object* func) {
-  int level = computeNestedLevel(func->funcAttrs->scope->outer);
-  genCALL(level, func->funcAttrs->codeAddress);
+  Scope* scope = func->funcAttrs->scope;
+  if (hasStaticLink(scope))
+    genStaticLink(computeNestedLevel(scope->outer));
+  emitJal(codeBlock, procLabels[func->funcAttrs->codeAddress]);
+  genCallEnd(1);
 }
 
+/******************* lệnh cơ bản ******************************/
+
 void genLi(Register rd, int v) {
-  emitLi(codeBlock, rd, v); 
+  emitLi(codeBlock, rd, v);
 }
 
 void genEcall(void) {
-  emitEcall(codeBlock); 
+  emitEcall(codeBlock);
 }
 
-void genLabel(const char* l) { 
-  emitLabel(codeBlock, l); 
+void genLabel(const char* l) {
+  emitLabel(codeBlock, l);
 }
 
 void genSyscall(int v) {
@@ -108,141 +598,143 @@ void genSyscall(int v) {
   genEcall();
 }
 
-void genLA(int level, int offset) {
-  emitLA(codeBlock, level, offset);
-}
-
-void genLV(int level, int offset) {
-  emitLV(codeBlock, level, offset);
-}
-
-void genLC(WORD constant) {
-  emitLC(codeBlock, constant);
-}
-
-void genLI(void) {
-  emitLI(codeBlock);
-}
-
-void genINT(int delta) {
-  emitINT(codeBlock,delta);
-}
-
-void genDCT(int delta) {
-  emitDCT(codeBlock,delta);
+/* Sinh nhãn mới L<n> tại vị trí hiện tại */
+CodeAddress genNewLabel(void) {
+  char label[LABEL_LEN];
+  labelCount ++;
+  sprintf(label, "L%d", labelCount);
+  genLabel(label);
+  return labelCount;
 }
 
 Instruction* genJ(CodeAddress label) {
-  Instruction* inst = codeBlock->code + codeBlock->codeCount;
-  emitJ(codeBlock,label);
-  return inst;
-}
-
-Instruction* genFJ(CodeAddress label) {
-  Instruction* inst = codeBlock->code + codeBlock->codeCount;
-  emitFJ(codeBlock, label);
-  return inst;
-}
-
-void genHL(void) {
-  emitHL(codeBlock);
-}
-
-void genST(void) {
-  emitST(codeBlock);
-}
-
-void genCALL(int level, CodeAddress label) {
-  emitCALL(codeBlock, level, label);
-}
-
-void genEP(void) {
-  emitEP(codeBlock);
-}
-
-void genEF(void) {
-  emitEF(codeBlock);
-}
-
-void genRC(void) {
-  emitRC(codeBlock);
-}
-
-void genRI(void) {
-  emitRI(codeBlock);
-}
-
-void genWRC(void) {
-  emitWRC(codeBlock);
-}
-
-void genWRI(void) {
-  emitWRI(codeBlock);
-}
-
-void genWLN(void) {
-  emitWLN(codeBlock);
-}
-
-void genAD(void) {
-  emitAD(codeBlock);
-}
-
-void genSB(void) {
-  emitSB(codeBlock);
-}
-
-void genML(void) {
-  emitML(codeBlock);
-}
-
-void genDV(void) {
-  emitDV(codeBlock);
-}
-
-void genNEG(void) {
-  emitNEG(codeBlock);
-}
-
-void genCV(void) {
-  emitCV(codeBlock);
-}
-
-void genEQ(void) {
-  emitEQ(codeBlock);
-}
-
-void genNE(void) {
-  emitNE(codeBlock);
-}
-
-void genGT(void) {
-  emitGT(codeBlock);
-}
-
-void genGE(void) {
-  emitGE(codeBlock);
-}
-
-void genLT(void) {
-  emitLT(codeBlock);
-}
-
-void genLE(void) {
-  emitLE(codeBlock);
+  char name[LABEL_LEN] = "";
+  if (label != DC_VALUE) sprintf(name, "L%d", label);
+  return emitJ(codeBlock, name);
 }
 
 void updateJ(Instruction* jmp, CodeAddress label) {
-  jmp->q = label;
+  sprintf(jmp->sym, "L%d", label);
 }
 
-void updateFJ(Instruction* jmp, CodeAddress label) {
-  jmp->q = label;
+/******************* biểu thức ******************************/
+
+void genLoadConstant(WORD constant) {
+  genLi(pushReg(), constant);
 }
 
-CodeAddress getCurrentCodeAddress(void) {
-  return codeBlock->codeCount;
+/* đỉnh = mem[đỉnh] */
+void genLoadIndirect(void) {
+  Register r = topReg();
+  emitLw(codeBlock, r, 0, r);
 }
+
+/* nhân chỉ số ở đỉnh với kích thước phần tử (tính theo từ) */
+void genScale(int elementSize) {
+  int bytes = elementSize * WORD_SIZE;
+  int shift = 0;
+  Register r = topReg();
+  Register s;
+
+  while ((1 << shift) < bytes) shift++;
+  if ((1 << shift) == bytes) {
+    emitI(codeBlock, OP_SLLI, r, r, shift);
+  } else {
+    s = pushReg();
+    genLi(s, bytes);
+    top--;
+    emitR(codeBlock, OP_MUL, r, r, s);
+  }
+}
+
+void genAdd(void) {
+  Register b = popReg();
+  Register a = topReg();
+  emitR(codeBlock, OP_ADD, a, a, b);
+}
+
+void genSub(void) {
+  Register b = popReg();
+  Register a = topReg();
+  emitR(codeBlock, OP_SUB, a, a, b);
+}
+
+void genMul(void) {
+  Register b = popReg();
+  Register a = topReg();
+  emitR(codeBlock, OP_MUL, a, a, b);
+}
+
+void genDiv(void) {
+  Register b = popReg();
+  Register a = topReg();
+  emitR(codeBlock, OP_DIV, a, a, b);
+}
+
+void genNeg(void) {
+  Register r = topReg();
+  emitNeg(codeBlock, r, r);
+}
+
+Instruction* genBeq(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BEQ, a, b, "");
+}
+
+Instruction* genBne(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BNE, a, b, "");
+}
+
+Instruction* genBlt(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BLT, a, b, "");
+}
+
+Instruction* genBge(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BGE, a, b, "");
+}
+
+Instruction* genBgt(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BGT, a, b, "");
+}
+
+Instruction* genBle(void) {
+  Register b = popReg();
+  Register a = popReg();
+  return emitBranch(codeBlock, OP_BLE, a, b, "");
+}
+/******************* vào/ra ******************************/
+
+/* READI/READC: kết quả ở a0, chuyển vào thanh ghi tạm.
+ * a0 (và a7) đang giữ đối số thì cất lại quanh ecall. */
+static void genRead(int service) {
+  int saveA0 = (argTop > 0);
+  int saveA7 = (argTop >= MAX_ARG_REGS);
+  int n = saveA0 + saveA7;
+
+  if (n > 0) {
+    emitI(codeBlock, OP_ADDI, R_SP, R_SP, -n * WORD_SIZE);
+    emitSw(codeBlock, R_A0, 0, R_SP);
+    if (saveA7) emitSw(codeBlock, R_A7, WORD_SIZE, R_SP);
+  }
+  genSyscall(service);
+  emitMv(codeBlock, pushReg(), R_A0);
+  if (n > 0) {
+    emitLw(codeBlock, R_A0, 0, R_SP);
+    if (saveA7) emitLw(codeBlock, R_A7, WORD_SIZE, R_SP);
+    emitI(codeBlock, OP_ADDI, R_SP, R_SP, n * WORD_SIZE);
+  }
+}
+
+/******************* khác ******************************/
 
 int isPredefinedFunction(Object* func) {
   return ((func == readiFunction) || (func == readcFunction));
@@ -253,15 +745,43 @@ int isPredefinedProcedure(Object* proc) {
 }
 
 void initCodeBuffer(void) {
-  codeBlock = createCodeBlock(CODE_SIZE);
+  mainBlock = createCodeBlock(CODE_SIZE);
+  subBlock = createCodeBlock(CODE_SIZE);
+  codeBlock = subBlock;
+}
+
+static void writeBlock(CodeBlock* block, FILE* f) {
+  int i;
+  char buffer[MAX_INSTRUCTION_LEN];
+  for (i = 0; i < block->codeCount; i++) {
+    if (block->code[i].op == OP_LABEL && isProcLabel(block->code[i].sym))
+      fprintf(f, "\n");
+    formatInstruction(&block->code[i], buffer);
+    fprintf(f, "%s\n", buffer);
+  }
+}
+
+/* .data (biến toàn cục), rồi .text: main trước, các thủ tục sau */
+static void writeProgram(FILE* f) {
+  int i;
+  fprintf(f, ".data\n");
+  for (i = 0; i < globalCount; i++) {
+    if (globalSizes[i] == WORD_SIZE)
+      fprintf(f, "%s:  .word 0\n", globalLabels[i]);
+    else fprintf(f, "%s:  .space %d\n", globalLabels[i], globalSizes[i]);
+  }
+  fprintf(f, ".text\n");
+  writeBlock(mainBlock, f);
+  writeBlock(subBlock, f);
 }
 
 void printCodeBuffer(void) {
-  printCodeBlock(codeBlock);
+  writeProgram(stdout);
 }
 
 void cleanCodeBuffer(void) {
-  freeCodeBlock(codeBlock);
+  freeCodeBlock(mainBlock);
+  freeCodeBlock(subBlock);
 }
 
 int serialize(char* fileName) {
@@ -269,7 +789,7 @@ int serialize(char* fileName) {
 
   f = fopen(fileName, "w");
   if (f == NULL) return IO_ERROR;
-  saveCode(codeBlock, f);
+  writeProgram(f);
   fclose(f);
   return IO_SUCCESS;
 }

@@ -1,0 +1,31 @@
+# Compiled binary
+kplc
+*.exe
+*.out
+*.asm
+
+# Object & dependency files
+*.o
+*.d
+
+# Build directories (if any)
+run/
+
+# LaTeX build artifacts (adjust if "latex" is a binary name)
+latex
+*.aux
+*.log
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.toc
+*.out
+*.bbl
+*.blg
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*~
+other

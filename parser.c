@@ -42,7 +42,6 @@ void compileProgram(void) {
   eat(TK_IDENT);
 
   program = createProgramObject(currentToken->string);
-  program->progAttrs->codeAddress = getCurrentCodeAddress();
   enterBlock(program->progAttrs->scope);
 
   eat(SB_SEMICOLON);
@@ -118,17 +117,13 @@ void compileVarDecls(void) {
 }
 
 void compileBlock(void) {
-  Instruction* jmp;
-  
-  jmp = genJ(DC_VALUE);
-
   compileConstDecls();
   compileTypeDecls();
   compileVarDecls();
+  declareGlobalVariables();
   compileSubDecls();
 
-  updateJ(jmp,getCurrentCodeAddress());
-  genINT(symtab->currentScope->frameSize);
+  genBlockEntry();
 
   eat(KW_BEGIN);
   compileStatements();
@@ -152,10 +147,11 @@ void compileFuncDecl(void) {
 
   checkFreshIdent(currentToken->string);
   funcObj = createFunctionObject(currentToken->string);
-  funcObj->funcAttrs->codeAddress = getCurrentCodeAddress();
+  funcObj->funcAttrs->codeAddress = newProcedureLabel(funcObj->name);
   declareObject(funcObj);
 
   enterBlock(funcObj->funcAttrs->scope);
+  reserveFrameSlots(funcObj);
   
   compileParams();
 
@@ -167,7 +163,7 @@ void compileFuncDecl(void) {
 
   compileBlock();
 
-  genEF();
+  genEpilogueFunction();
   eat(SB_SEMICOLON);
 
   exitBlock();
@@ -181,17 +177,18 @@ void compileProcDecl(void) {
 
   checkFreshIdent(currentToken->string);
   procObj = createProcedureObject(currentToken->string);
-  procObj->procAttrs->codeAddress = getCurrentCodeAddress();
+  procObj->procAttrs->codeAddress = newProcedureLabel(procObj->name);
   declareObject(procObj);
 
   enterBlock(procObj->procAttrs->scope);
+  reserveFrameSlots(procObj);
 
   compileParams();
 
   eat(SB_SEMICOLON);
   compileBlock();
 
-  genEP();
+  genEpilogueProcedure();
   eat(SB_SEMICOLON);
 
   exitBlock();
@@ -401,7 +398,7 @@ void compileStatement(void) {
   }
 }
 
-Type* compileLValue(void) {
+Type* compileLValue(Object** lvalue) {
   Object* var;
   Type* varType = NULL;
 
@@ -411,43 +408,41 @@ Type* compileLValue(void) {
 
   switch (var->kind) {
   case OBJ_VARIABLE:
-    genVariableAddress(var);
-
     if (var->varAttrs->type->typeClass == TP_ARRAY) {
+      // phần tử mảng: tính địa chỉ phần tử ngay
+      genVariableAddress(var);
       varType = compileIndexes(var->varAttrs->type);
     }
     else
       varType = var->varAttrs->type;
     break;
   case OBJ_PARAMETER:
-    if (var->paramAttrs->kind == PARAM_VALUE)
-      genParameterAddress(var);
-    else genParameterValue(var);
-
     varType = var->paramAttrs->type;
     break;
   case OBJ_FUNCTION:
-    genReturnValueAddress(var);
     varType = var->funcAttrs->returnType;
     break;
   default: 
     error(ERR_INVALID_LVALUE,currentToken->lineNo, currentToken->colNo);
   }
 
+  *lvalue = var;
   return varType;
 }
 
 void compileAssignSt(void) {
+  Object* var;
   Type* varType;
   Type* expType;
 
-  varType = compileLValue();
+  varType = compileLValue(&var);
   
   eat(SB_ASSIGN);
   expType = compileExpression();
   checkTypeEquality(varType, expType);
 
-  genST();
+  genLValueStore(var);
+  genLValueFree(var);
 }
 
 void compileCallSt(void) {
@@ -463,9 +458,8 @@ void compileCallSt(void) {
     compileArguments(proc->procAttrs->paramList);
     genPredefinedProcedureCall(proc);
   } else {
-    genINT(RESERVED_WORDS);
+    genCallBegin();
     compileArguments(proc->procAttrs->paramList);
-    genDCT( RESERVED_WORDS + proc->procAttrs->paramCount);
     genProcedureCall(proc);
   }
 }
@@ -481,19 +475,18 @@ void compileIfSt(void) {
   Instruction* jInstruction;
 
   eat(KW_IF);
-  compileCondition();
+  fjInstruction = compileCondition();
   eat(KW_THEN);
 
-  fjInstruction = genFJ(DC_VALUE);
   compileStatement();
   if (lookAhead->tokenType == KW_ELSE) {
     jInstruction = genJ(DC_VALUE);
-    updateFJ(fjInstruction, getCurrentCodeAddress());
+    updateJ(fjInstruction, genNewLabel());
     eat(KW_ELSE);
     compileStatement();
-    updateJ(jInstruction, getCurrentCodeAddress());
+    updateJ(jInstruction, genNewLabel());
   } else {
-    updateFJ(fjInstruction, getCurrentCodeAddress());
+    updateJ(fjInstruction, genNewLabel());
   }
 }
 
@@ -501,70 +494,73 @@ void compileWhileSt(void) {
   CodeAddress beginWhile;
   Instruction* fjInstruction;
 
-  beginWhile = getCurrentCodeAddress();
+  beginWhile = genNewLabel();
   eat(KW_WHILE);
-  compileCondition();
-  fjInstruction = genFJ(DC_VALUE);
+  fjInstruction = compileCondition();
   eat(KW_DO);
   compileStatement();
   genJ(beginWhile);
-  updateFJ(fjInstruction, getCurrentCodeAddress());
+  updateJ(fjInstruction, genNewLabel());
 }
 
 void compileForSt(void) {
   CodeAddress beginLoop;
   Instruction* fjInstruction;
+  Object* var;
   Type* varType;
   Type *type;
 
   eat(KW_FOR);
 
-  varType = compileLValue();
+  varType = compileLValue(&var);
   eat(SB_ASSIGN);
 
-  genCV();
+  // i := lo
   type = compileExpression();
   checkTypeEquality(varType, type);
-  genST();
-  genCV();
-  genLI();
-  beginLoop = getCurrentCodeAddress();
+  genLValueStore(var);
+
+  // đầu vòng: thoát khi i > hi
+  beginLoop = genNewLabel();
+  genLValueValue(var);
   eat(KW_TO);
 
   type = compileExpression();
   checkTypeEquality(varType, type);
-  genLE();
-  fjInstruction = genFJ(DC_VALUE);
+  fjInstruction = genBgt();
 
   eat(KW_DO);
   compileStatement();
 
-  genCV();  
-  genCV();
-  genLI();
-  genLC(1);
-  genAD();
-  genST();
-
-  genCV();
-  genLI();
+  // i := i + 1
+  genLValueValue(var);
+  genLoadConstant(1);
+  genAdd();
+  genLValueStore(var);
 
   genJ(beginLoop);
-  updateFJ(fjInstruction, getCurrentCodeAddress());
-  genDCT(1);
-
+  updateJ(fjInstruction, genNewLabel());
+  genLValueFree(var);
 }
 
 void compileArgument(Object* param) {
   Type* type;
+  Object* var;
 
   if (param->paramAttrs->kind == PARAM_VALUE) {
+    // tham trị: truyền giá trị
     type = compileExpression();
     checkTypeEquality(type, param->paramAttrs->type);
   } else {
-    type = compileLValue();
+    // tham biến: truyền địa chỉ
+    type = compileLValue(&var);
     checkTypeEquality(type, param->paramAttrs->type);
+    genLValueAddress(var);
   }
+
+  // WRITEI, WRITEC tự đặt đối số vào a0
+  if (!isPredefinedProcedure(param->paramAttrs->scope->owner))
+    genArgument();
 }
 
 void compileArguments(ObjectNode* paramList) {
@@ -617,7 +613,8 @@ void compileArguments(ObjectNode* paramList) {
   }
 }
 
-void compileCondition(void) {
+Instruction* compileCondition(void) {
+  Instruction* fjInstruction = NULL;
   Type* type1;
   Type* type2;
   TokenType op;
@@ -652,29 +649,31 @@ void compileCondition(void) {
   type2 = compileExpression();
   checkTypeEquality(type1,type2);
 
+  // nhảy khi điều kiện sai, nhãn đích được điền sau
   switch (op) {
   case SB_EQ:
-    genEQ();
+    fjInstruction = genBne();
     break;
   case SB_NEQ:
-    genNE();
+    fjInstruction = genBeq();
     break;
   case SB_LE:
-    genLE();
+    fjInstruction = genBgt();
     break;
   case SB_LT:
-    genLT();
+    fjInstruction = genBge();
     break;
   case SB_GE:
-    genGE();
+    fjInstruction = genBlt();
     break;
   case SB_GT:
-    genGT();
+    fjInstruction = genBle();
     break;
   default:
     break;
   }
 
+  return fjInstruction;
 }
 
 Type* compileExpression(void) {
@@ -690,7 +689,7 @@ Type* compileExpression(void) {
     eat(SB_MINUS);
     type = compileExpression2();
     checkIntType(type);
-    genNEG();
+    genNeg();
     break;
   default:
     type = compileExpression2();
@@ -719,7 +718,7 @@ Type* compileExpression3(Type* argType1) {
     argType2 = compileTerm();
     checkIntType(argType2);
 
-    genAD();
+    genAdd();
 
     resultType = compileExpression3(argType1);
     break;
@@ -729,7 +728,7 @@ Type* compileExpression3(Type* argType1) {
     argType2 = compileTerm();
     checkIntType(argType2);
 
-    genSB();
+    genSub();
 
     resultType = compileExpression3(argType1);
     break;
@@ -776,7 +775,7 @@ Type* compileTerm2(Type* argType1) {
     argType2 = compileFactor();
     checkIntType(argType2);
 
-    genML();
+    genMul();
 
     resultType = compileTerm2(argType1);
     break;
@@ -786,7 +785,7 @@ Type* compileTerm2(Type* argType1) {
     argType2 = compileFactor();
     checkIntType(argType2);
 
-    genDV();
+    genDiv();
 
     resultType = compileTerm2(argType1);
     break;
@@ -824,12 +823,12 @@ Type* compileFactor(void) {
   case TK_NUMBER:
     eat(TK_NUMBER);
     type = intType;
-    genLC(currentToken->value);
+    genLoadConstant(currentToken->value);
     break;
   case TK_CHAR:
     eat(TK_CHAR);
     type = charType;
-    genLC(currentToken->value);
+    genLoadConstant(currentToken->value);
     break;
   case TK_IDENT:
     eat(TK_IDENT);
@@ -840,11 +839,11 @@ Type* compileFactor(void) {
       switch (obj->constAttrs->value->type) {
       case TP_INT:
 	type = intType;
-	genLC(obj->constAttrs->value->intValue);
+	genLoadConstant(obj->constAttrs->value->intValue);
 	break;
       case TP_CHAR:
 	type = charType;
-	genLC(obj->constAttrs->value->charValue);
+	genLoadConstant(obj->constAttrs->value->charValue);
 	break;
       default:
 	break;
@@ -852,29 +851,28 @@ Type* compileFactor(void) {
       break;
     case OBJ_VARIABLE:
       if (obj->varAttrs->type->typeClass == TP_ARRAY) {
-	genVariableAddress(obj);
-	type = compileIndexes(obj->varAttrs->type);
-	genLI();
+        genVariableAddress(obj);
+        type = compileIndexes(obj->varAttrs->type);
+        genLoadIndirect();
       } else {
-	type = obj->varAttrs->type;
-	genVariableValue(obj);
+	      type = obj->varAttrs->type;
+	      genVariableValue(obj);
       }
       break;
     case OBJ_PARAMETER:
       type = obj->paramAttrs->type;
       genParameterValue(obj);
       if (obj->paramAttrs->kind == PARAM_REFERENCE)
-	genLI();
+	      genLoadIndirect();
       break;
     case OBJ_FUNCTION:
       if (isPredefinedFunction(obj)) {
-	compileArguments(obj->funcAttrs->paramList);
-	genPredefinedFunctionCall(obj);
+        compileArguments(obj->funcAttrs->paramList);
+        genPredefinedFunctionCall(obj);
       } else {
-	genINT(4);
-	compileArguments(obj->funcAttrs->paramList);
-	genDCT(4+obj->funcAttrs->paramCount);
-	genFunctionCall(obj);
+        genCallBegin();
+        compileArguments(obj->funcAttrs->paramList);
+        genFunctionCall(obj);
       }
       type = obj->funcAttrs->returnType;
       break;
@@ -905,9 +903,8 @@ Type* compileIndexes(Type* arrayType) {
     checkIntType(type);
     checkArrayType(arrayType);
 
-    genLC(sizeOfType(arrayType->elementType));
-    genML();
-    genAD();
+    genScale(sizeOfType(arrayType->elementType));
+    genAdd();
 
     arrayType = arrayType->elementType;
     eat(SB_RSEL);
