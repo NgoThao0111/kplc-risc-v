@@ -1,4 +1,4 @@
-/* 
+/*
  * @copyright (c) 2008, Hedspi, Hanoi University of Technology
  * @author Huu-Duc Nguyen
  * @version 1.0
@@ -10,13 +10,18 @@
 #include "symtab.h"
 #include "instructions.h"
 
-#define RESERVED_WORDS 4
+/* Moi khung co 2 tu danh rieng: -4(fp) = ra, -8(fp) = fp cu (lien ket dong).
+   Tham so va bien cuc bo dat tiep o -12(fp), -16(fp), ... */
+#define RESERVED_WORDS 2
+#define WORD_BYTES 4
+#define MAX_ARGUMENTS 8
+#define NUM_TEMP_REGISTERS 7
 
-#define PROCEDURE_PARAM_COUNT(proc) (proc->procAttrs->numOfParams)
+#define PROCEDURE_PARAM_COUNT(proc) (proc->procAttrs->paramCount)
 #define PROCEDURE_SCOPE(proc) (proc->procAttrs->scope)
 #define PROCEDURE_FRAME_SIZE(proc) (proc->procAttrs->scope->frameSize)
 
-#define FUNCTION_PARAM_COUNT(func) (func->funcAttrs->numOfParams)
+#define FUNCTION_PARAM_COUNT(func) (func->funcAttrs->paramCount)
 #define FUNCTION_SCOPE(func) (func->funcAttrs->scope)
 #define FUNCTION_FRAME_SIZE(func) (func->funcAttrs->scope->frameSize)
 
@@ -29,9 +34,10 @@
 #define PARAMETER_OFFSET(param) (param->paramAttrs->localOffset)
 #define PARAMETER_SCOPE(param) (param->paramAttrs->scope)
 
+/* offset (tinh theo byte, so voi fp) cua cac o danh rieng trong khung */
+#define RETURN_ADDRESS_OFFSET (-4)
+#define DYNAMIC_LINK_OFFSET (-8)
 #define RETURN_VALUE_OFFSET 0
-#define DYNAMIC_LINK_OFFSET 1
-#define RETURN_ADDRESS_OFFSET 2
 #define STATIC_LINK_OFFSET 3
 
 int computeNestedLevel(Scope* scope);
@@ -39,7 +45,7 @@ int computeNestedLevel(Scope* scope);
 void genVariableAddress(Object* var);
 void genVariableValue(Object* var);
 
-void genParameterAddress(Object* param); 
+void genParameterAddress(Object* param);
 void genParameterValue(Object* param);
 
 void genReturnValueAddress(Object* func);
@@ -55,6 +61,18 @@ void genEcall();
 void genLi(Register regCode, int value);
 void genLabel(const char* l);
 void genSyscall(int v);
+
+/* ---- cac ham sinh ma RISC-V moi ---- */
+void genVariableDecl(Object* var);
+void genPrologue(Object* owner);
+void genLValueAddress(Object* obj);
+void genLValueValue(Object* obj);
+void genAssignment(Object* obj);
+void genArrayElementAddress(int elementSize);
+void genADI(int imm);
+void genPassArguments(CodeAddress* argStarts, int argCount);
+CodeAddress newLabel(void);
+void genLabelL(CodeAddress label);
 
 void genLA(int level, int offset);
 void genLV(int level, int offset);

@@ -21,6 +21,10 @@ extern Type* intType;
 extern Type* charType;
 extern SymTab* symtab;
 
+/* Ve trai vua phan tich: bien don, tham so hoac ten ham (sinh ma sau bieu thuc).
+   NULL neu dia chi da duoc dua len ngan xep (phan tu mang). */
+Object* lvalueObject;
+
 void scan(void) {
   Token* tmp = currentToken;
   currentToken = lookAhead;
@@ -111,24 +115,20 @@ void compileVarDecls(void) {
       eat(SB_COLON);
       varType = compileType();
       varObj->varAttrs->type = varType;
-      declareObject(varObj);      
+      declareObject(varObj);
+      genVariableDecl(varObj);
       eat(SB_SEMICOLON);
     } while (lookAhead->tokenType == TK_IDENT);
   } 
 }
 
 void compileBlock(void) {
-  Instruction* jmp;
-  
-  jmp = genJ(DC_VALUE);
-
   compileConstDecls();
   compileTypeDecls();
   compileVarDecls();
   compileSubDecls();
 
-  updateJ(jmp,getCurrentCodeAddress());
-  genINT(symtab->currentScope->frameSize);
+  genPrologue(symtab->currentScope->owner);
 
   eat(KW_BEGIN);
   compileStatements();
@@ -411,24 +411,23 @@ Type* compileLValue(void) {
 
   switch (var->kind) {
   case OBJ_VARIABLE:
-    genVariableAddress(var);
-
     if (var->varAttrs->type->typeClass == TP_ARRAY) {
+      genVariableAddress(var);
       varType = compileIndexes(var->varAttrs->type);
+      lvalueObject = NULL;
     }
-    else
+    else {
       varType = var->varAttrs->type;
+      lvalueObject = var;
+    }
     break;
   case OBJ_PARAMETER:
-    if (var->paramAttrs->kind == PARAM_VALUE)
-      genParameterAddress(var);
-    else genParameterValue(var);
-
     varType = var->paramAttrs->type;
+    lvalueObject = var;
     break;
   case OBJ_FUNCTION:
-    genReturnValueAddress(var);
     varType = var->funcAttrs->returnType;
+    lvalueObject = var;
     break;
   default: 
     error(ERR_INVALID_LVALUE,currentToken->lineNo, currentToken->colNo);
@@ -440,14 +439,16 @@ Type* compileLValue(void) {
 void compileAssignSt(void) {
   Type* varType;
   Type* expType;
+  Object* lvalue;
 
   varType = compileLValue();
+  lvalue = lvalueObject;
   
   eat(SB_ASSIGN);
   expType = compileExpression();
   checkTypeEquality(varType, expType);
 
-  genST();
+  genAssignment(lvalue);
 }
 
 void compileCallSt(void) {
@@ -463,9 +464,7 @@ void compileCallSt(void) {
     compileArguments(proc->procAttrs->paramList);
     genPredefinedProcedureCall(proc);
   } else {
-    genINT(RESERVED_WORDS);
     compileArguments(proc->procAttrs->paramList);
-    genDCT( RESERVED_WORDS + proc->procAttrs->paramCount);
     genProcedureCall(proc);
   }
 }
@@ -477,82 +476,96 @@ void compileGroupSt(void) {
 }
 
 void compileIfSt(void) {
-  Instruction* fjInstruction;
-  Instruction* jInstruction;
+  CodeAddress elseLabel;
+  CodeAddress endIfLabel;
 
   eat(KW_IF);
   compileCondition();
   eat(KW_THEN);
 
-  fjInstruction = genFJ(DC_VALUE);
+  elseLabel = newLabel();
+  genFJ(elseLabel);
   compileStatement();
   if (lookAhead->tokenType == KW_ELSE) {
-    jInstruction = genJ(DC_VALUE);
-    updateFJ(fjInstruction, getCurrentCodeAddress());
+    endIfLabel = newLabel();
+    genJ(endIfLabel);
+    genLabelL(elseLabel);
     eat(KW_ELSE);
     compileStatement();
-    updateJ(jInstruction, getCurrentCodeAddress());
+    genLabelL(endIfLabel);
   } else {
-    updateFJ(fjInstruction, getCurrentCodeAddress());
+    genLabelL(elseLabel);
   }
 }
 
 void compileWhileSt(void) {
   CodeAddress beginWhile;
-  Instruction* fjInstruction;
+  CodeAddress endWhile;
 
-  beginWhile = getCurrentCodeAddress();
+  beginWhile = newLabel();
+  genLabelL(beginWhile);
   eat(KW_WHILE);
   compileCondition();
-  fjInstruction = genFJ(DC_VALUE);
+  endWhile = newLabel();
+  genFJ(endWhile);
   eat(KW_DO);
   compileStatement();
   genJ(beginWhile);
-  updateFJ(fjInstruction, getCurrentCodeAddress());
+  genLabelL(endWhile);
 }
 
 void compileForSt(void) {
   CodeAddress beginLoop;
-  Instruction* fjInstruction;
+  CodeAddress endLoop;
+  Object* var;
   Type* varType;
   Type *type;
 
   eat(KW_FOR);
 
   varType = compileLValue();
+  var = lvalueObject;
   eat(SB_ASSIGN);
 
-  genCV();
+  // var == NULL: dia chi phan tu mang duoc giu tren ngan xep suot vong lap
+  if (var == NULL) genCV();
   type = compileExpression();
   checkTypeEquality(varType, type);
-  genST();
-  genCV();
-  genLI();
-  beginLoop = getCurrentCodeAddress();
+  genAssignment(var);
+
+  beginLoop = newLabel();
+  genLabelL(beginLoop);
+  if (var != NULL) genLValueValue(var);
+  else {
+    genCV();
+    genLI();
+  }
   eat(KW_TO);
 
   type = compileExpression();
   checkTypeEquality(varType, type);
   genLE();
-  fjInstruction = genFJ(DC_VALUE);
+  endLoop = newLabel();
+  genFJ(endLoop);
 
   eat(KW_DO);
   compileStatement();
 
-  genCV();  
-  genCV();
-  genLI();
-  genLC(1);
-  genAD();
-  genST();
-
-  genCV();
-  genLI();
+  if (var != NULL) {
+    genLValueValue(var);
+    genADI(1);
+    genAssignment(var);
+  } else {
+    genCV();
+    genCV();
+    genLI();
+    genADI(1);
+    genAssignment(NULL);
+  }
 
   genJ(beginLoop);
-  updateFJ(fjInstruction, getCurrentCodeAddress());
-  genDCT(1);
-
+  genLabelL(endLoop);
+  if (var == NULL) genDCT(1);
 }
 
 void compileArgument(Object* param) {
@@ -564,17 +577,22 @@ void compileArgument(Object* param) {
   } else {
     type = compileLValue();
     checkTypeEquality(type, param->paramAttrs->type);
+    if (lvalueObject != NULL)
+      genLValueAddress(lvalueObject);
   }
 }
 
 void compileArguments(ObjectNode* paramList) {
   ObjectNode* node = paramList;
+  CodeAddress argStarts[MAX_ARGUMENTS + 1];
+  int argCount = 0;
 
   switch (lookAhead->tokenType) {
   case SB_LPAR:
     eat(SB_LPAR);
     if (node == NULL)
       error(ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, currentToken->lineNo, currentToken->colNo);
+    argStarts[argCount++] = getCurrentCodeAddress();
     compileArgument(node->object);
     node = node->next;
 
@@ -582,6 +600,9 @@ void compileArguments(ObjectNode* paramList) {
       eat(SB_COMMA);
       if (node == NULL)
 	error(ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, currentToken->lineNo, currentToken->colNo);
+      if (argCount < MAX_ARGUMENTS)
+        argStarts[argCount] = getCurrentCodeAddress();
+      argCount++;
       compileArgument(node->object);
       node = node->next;
     }
@@ -590,6 +611,7 @@ void compileArguments(ObjectNode* paramList) {
       error(ERR_PARAMETERS_ARGUMENTS_INCONSISTENCY, currentToken->lineNo, currentToken->colNo);
     
     eat(SB_RPAR);
+    genPassArguments(argStarts, argCount);
     break;
     // Check FOLLOW set 
   case SB_TIMES:
@@ -688,9 +710,10 @@ Type* compileExpression(void) {
     break;
   case SB_MINUS:
     eat(SB_MINUS);
-    type = compileExpression2();
+    type = compileTerm();
     checkIntType(type);
     genNEG();
+    type = compileExpression3(type);
     break;
   default:
     type = compileExpression2();
@@ -871,9 +894,7 @@ Type* compileFactor(void) {
 	compileArguments(obj->funcAttrs->paramList);
 	genPredefinedFunctionCall(obj);
       } else {
-	genINT(4);
 	compileArguments(obj->funcAttrs->paramList);
-	genDCT(4+obj->funcAttrs->paramCount);
 	genFunctionCall(obj);
       }
       type = obj->funcAttrs->returnType;
@@ -905,9 +926,7 @@ Type* compileIndexes(Type* arrayType) {
     checkIntType(type);
     checkArrayType(arrayType);
 
-    genLC(sizeOfType(arrayType->elementType));
-    genML();
-    genAD();
+    genArrayElementAddress(sizeOfType(arrayType->elementType));
 
     arrayType = arrayType->elementType;
     eat(SB_RSEL);
