@@ -65,8 +65,8 @@ Instruction* emitR(CodeBlock* cb, OpCode op, Register rd,
                    Register rs1, Register rs2);
 Instruction* emitI(CodeBlock* cb, OpCode op, Register rd,
                    Register rs1, int imm);
-Instruction* emitLW(CodeBlock* cb, Register rd, int off, Register base);
-Instruction* emitSW(CodeBlock* cb, Register src, int off, Register base);
+Instruction* emitLw(CodeBlock* cb, Register rd, int off, Register base);
+Instruction* emitSw(CodeBlock* cb, Register src, int off, Register base);
 Instruction* emitLi(CodeBlock* cb, Register rd, int imm);
 Instruction* emitLa(CodeBlock* cb, Register rd, const char* name);
 Instruction* emitMv(CodeBlock* cb, Register rd, Register rs);

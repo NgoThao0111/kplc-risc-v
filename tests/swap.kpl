@@ -1,0 +1,17 @@
+program SwapDemo;
+var x : integer;
+y : integer;
+procedure Swap(var a : integer; var b : integer);
+var tmp : integer;
+begin
+tmp := a;
+a := b;
+b := tmp
+end;
+begin
+x := READI;
+y := READI;
+call Swap(x, y);
+call WRITEI(x); call WRITELN;
+call WRITEI(y); call WRITELN
+end.
