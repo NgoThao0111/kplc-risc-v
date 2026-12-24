@@ -1,0 +1,463 @@
+% Mẫu báo cáo: Sinh mã RISC-V cho ngôn ngữ KPL
+% Biên dịch bằng XeLaTeX:  xelatex Mau_bao_cao_RISCV_KPL.tex  (chạy 2 lần)
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{Liberation Mono}[Scale=0.85]
+
+\usepackage[table]{xcolor}
+\usepackage{tabularx,array}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Màu ----------
+\definecolor{xoa}{HTML}{E06666}      % đỏ nhạt: nội dung xóa khi nộp
+\definecolor{xoabg}{HTML}{FDECEC}    % nền hồng: khối xóa khi nộp
+\definecolor{codebg}{HTML}{F5F5F5}
+\definecolor{headbg}{HTML}{D9E2F3}
+\definecolor{kwblue}{HTML}{0000B4}
+\definecolor{bipurple}{HTML}{8B008B}
+\definecolor{cmtgreen}{HTML}{008000}
+\definecolor{numgreen}{HTML}{098658}
+\definecolor{dirpurple}{HTML}{800080}
+\definecolor{heading}{HTML}{1F3864}
+
+\titleformat{\section}{\large\bfseries\color{heading}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+% ---------- Macro ----------
+% Hướng dẫn (xóa khi nộp)
+\newcommand{\hd}[1]{{\color{xoa}\itshape [#1]}\par}
+% Ô ví dụ trong bảng (xóa khi nộp)
+\newcommand{\ex}[1]{{\color{xoa}\itshape #1}}
+% Chữ đỏ nhạt cho cả một vùng (Thang điểm, Phụ lục A)
+\newenvironment{vungxoa}{\color{xoa}\lstset{style=xoa}}{}
+% Ô để trống cho sinh viên dán mã
+\newcommand{\oma}[2][2.2cm]{%
+  \begin{tcolorbox}[colback=codebg,colframe=codebg,boxrule=0pt,arc=0pt,
+    left=4pt,height=#1,borderline west={1pt}{0pt}{black!25}]
+  \ttfamily\small #2
+  \end{tcolorbox}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\hdr}{\rowcolor{headbg}}
+\renewcommand{\arraystretch}{1.25}
+
+% ---------- Tô màu cú pháp ----------
+\lstdefinelanguage{KPL}{
+  sensitive=false,
+  morekeywords={program,var,const,type,procedure,function,begin,end,call,
+    if,then,else,while,do,for,to,integer,char,array,of},
+  morekeywords=[2]{READI,READC,WRITEI,WRITEC,WRITELN},
+  morecomment=[s]{(*}{*)},
+}
+\lstdefinelanguage{RVasm}{
+  sensitive=true,
+  alsoletter={.},
+  morekeywords={la,lw,sw,li,add,addi,sub,mul,div,mv,jal,ret,ecall,
+    beq,bne,blt,bge,bgt,ble,j,slli},
+  morekeywords=[2]{.data,.text,.word,.space},
+  morecomment=[l]{\#},
+}
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  columns=fixed, keepspaces=true, extendedchars=true,
+  backgroundcolor=\color{codebg},
+  frame=leftline, rulecolor=\color{black!25}, framerule=1pt,
+  xleftmargin=6pt, framexleftmargin=6pt,
+  aboveskip=6pt, belowskip=8pt,
+  keywordstyle=\color{kwblue}\bfseries,
+  keywordstyle=[2]\color{bipurple},
+  commentstyle=\color{cmtgreen},
+  showstringspaces=false,
+}
+\lstdefinestyle{xoa}{style=base, backgroundcolor=\color{xoabg}, basicstyle=\ttfamily\small\color{black}}
+\lstset{style=base}
+\lstset{language=KPL}
+\lstdefinestyle{asm}{language=RVasm, alsoletter={.}, keywordstyle=[2]\color{dirpurple}, emph={[3].data,.text,.word,.space}, emphstyle={[3]\color{dirpurple}}, texcl=true}
+
+\begin{document}
+
+% ================== Trang đầu ==================
+\begin{center}
+{\small ĐẠI HỌC BÁCH KHOA HÀ NỘI --- TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}\\[2pt]
+{\small Học phần: Chương trình dịch}\\[14pt]
+{\Large\bfseries BÁO CÁO: SINH MÃ RISC-V CHO NGÔN NGỮ KPL}
+\end{center}
+
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Thông tin} & \textbf{Nội dung}\\\hline
+Họ và tên & \\\hline
+MSSV & \\\hline
+Lớp / mã lớp & \\\hline
+Email & \\\hline
+Link kho mã (Git) & \\\hline
+Ngày nộp & \\\hline
+\end{tabularx}
+
+\medskip
+\hd{Hướng dẫn chung: báo cáo tối đa 10 trang, không kể phụ lục. Mọi nội dung màu đỏ nhạt (hướng dẫn, dòng ví dụ, thang điểm, Phụ lục A) là để tham khảo: điền nội dung của bạn rồi xóa toàn bộ phần màu đỏ nhạt trước khi nộp. Mã sinh ra phải chạy đúng trên RARS (RV32IM) mà không sửa tay. Không cần sinh mã ngăn xếp. Nộp kèm slides (PDF), mã nguồn, các tệp .kpl thử và tệp .s sinh ra.}
+
+% ================== 1 ==================
+\section{Phân công giữa AI và sinh viên}
+
+\hd{Điền theo những gì đã làm thực tế, mỗi hạng mục một dòng; ghi "Không dùng" nếu tự làm. Dòng "chưa đạt" là ví dụ khai báo quá chung chung: không nói AI làm gì, sai ở đâu, sửa thế nào. AI sai không bị trừ điểm; không phát hiện ra lỗi mới bị trừ.}
+
+{\small
+\begin{tabularx}{\linewidth}{|L{2.9cm}|L{3.3cm}|Y|L{2.3cm}|}
+\hline\hdr \textbf{Hạng mục} & \textbf{AI làm} & \textbf{Lỗi của AI và cách bạn sửa} & \textbf{Minh chứng}\\\hline
+\rowcolor{xoabg}\ex{(chưa đạt) Sinh mã} & \ex{AI viết code} & \ex{Có sửa một số lỗi} & \ex{Có}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Truyền tham biến var} & \ex{Viết đoạn sinh mã cho call Swap(x, y)} & \ex{Truyền giá trị của x, y thay vì địa chỉ nên hai biến không đổi chỗ. Sửa: truyền địa chỉ (la), trong Swap đọc qua 2 lệnh lw} & \ex{Link hội thoại P2}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Gọi thủ tục} & \ex{Viết prologue/epilogue} & \ex{Prologue không lưu ra; thủ tục P gọi thủ tục Q thì ra bị ghi đè, P trở về sai chỗ và chương trình lặp vô hạn. Sửa: lưu ra vào khung, nạp lại trước ret} & \ex{Ảnh chụp P3}\\\hline
+\rowcolor{xoabg}\ex{(ví dụ) Vào/ra} & \ex{Viết hàm sinh ecall} & \ex{Đặt mã dịch vụ vào a0 theo quy ước của Venus, trong khi RARS dùng a7. Sửa theo bảng syscall của RARS} & \ex{Prompt P4}\\\hline
+Thiết kế quy ước thanh ghi, khung & & & \\\hline
+Sinh mã biểu thức & & & \\\hline
+Điều kiện và vòng lặp & & & \\\hline
+Gọi thủ tục, tham số & & & \\\hline
+Vào/ra & & & \\\hline
+Các phiên bản tối ưu & & & \\\hline
+Kiểm thử & & & \\\hline
+Viết báo cáo & & & \\\hline
+Làm slides & & & \\\hline
+\end{tabularx}}
+
+\hd{Minh chứng là những gì còn lưu được: link hoặc ảnh chụp hội thoại với AI, các prompt chính (đánh số P1, P2, … và đặt ở Phụ lục B). Nếu không còn, mô tả ngắn đã hỏi AI gì. Khi vấn đáp, bạn phải giải thích được mọi phần đã nộp.}
+
+% ================== 2 ==================
+\section{Mô tả cách dịch}
+
+\hd{Mỗi mục nêu khuôn mã (mẫu lệnh RISC-V sinh ra cho cấu trúc đó) và một ví dụ nhỏ. Đủ chi tiết để người khác cài đặt lại được. Xem gợi ý tương ứng ở Phụ lục A.}
+
+\subsection{Quy ước thanh ghi}
+\begin{tabularx}{\linewidth}{|L{3.5cm}|Y|}
+\hline\hdr \textbf{Thanh ghi} & \textbf{Vai trò trong bộ sinh mã của bạn}\\\hline
+sp & \\\hline
+fp (s0) & \\\hline
+ra & \\\hline
+t0–t6 & \\\hline
+a0–a7 & \\\hline
+\end{tabularx}
+
+\subsection{Khung ngăn xếp của thủ tục, hàm}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Offset so với fp (hoặc sp)} & \textbf{Nội dung}\\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+\end{tabularx}
+
+\hd{Prologue và epilogue do bộ sinh mã của bạn sinh ra:}
+\oma[3cm]{\color{cmtgreen}\# prologue\\[2.4em]\# epilogue}
+
+\subsection{Biến toàn cục}
+\hd{Đặt ở đâu (.data hay trên khung), lệnh đọc và ghi một biến toàn cục.}
+\oma{}
+
+\subsection{Biểu thức}
+\hd{Cách dùng thanh ghi tạm, xử lý khi hết thanh ghi, ví dụ một biểu thức và mã sinh ra.}
+\oma{}
+
+\subsection{Điều kiện và vòng lặp}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Điều kiện KPL} & \textbf{Lệnh nhánh sinh ra}\\\hline
+a = b & \\\hline
+a != b & \\\hline
+a < b & \\\hline
+a <= b & \\\hline
+a > b & \\\hline
+a >= b & \\\hline
+\end{tabularx}
+
+\hd{Khuôn mã cho if, while, for và cách sinh nhãn không trùng.}
+\oma{}
+
+\subsection{Gọi thủ tục, tham trị và tham biến}
+\hd{Bên gọi làm gì, bên bị gọi làm gì; tham trị và tham biến khác nhau thế nào trong mã sinh ra; hàm trả giá trị ra sao.}
+\oma{}
+
+\subsection{Mảng}
+\hd{Công thức tính địa chỉ phần tử và mã sinh ra cho một phép gán vào phần tử mảng.}
+\oma{}
+
+\subsection{Vào/ra và khung chương trình}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{KPL} & \textbf{Mã RISC-V trên RARS}\\\hline
+READI & \\\hline
+READC & \\\hline
+WRITEI(e) & \\\hline
+WRITEC(e) & \\\hline
+WRITELN & \\\hline
+Kết thúc chương trình & \\\hline
+\end{tabularx}
+
+\subsection{Giới hạn của bản cài đặt}
+\hd{Ví dụ: chưa hỗ trợ thủ tục lồng nhau, tối đa 8 tham số, biểu thức lồng quá 7 mức.}
+
+% ================== 3 ==================
+\section{Ví dụ swap.kpl}
+
+\subsection{Chương trình nguồn}
+Dùng đúng chương trình sau, không sửa:
+\begin{lstlisting}
+program SwapDemo;
+var x : integer;
+    y : integer;
+
+procedure Swap(var a : integer; var b : integer);
+var tmp : integer;
+begin
+  tmp := a;
+  a := b;
+  b := tmp
+end;
+
+begin
+  x := READI;
+  y := READI;
+  call Swap(x, y);
+  call WRITEI(x); call WRITELN;
+  call WRITEI(y); call WRITELN
+end.
+\end{lstlisting}
+
+\subsection{Mã RISC-V sinh ra}
+\hd{Dán nguyên văn tệp .s do phiên bản cuối sinh ra, không sửa tay. Nếu dài, đặt toàn văn ở Phụ lục D và ở đây chỉ trích phần thủ tục Swap.}
+\oma[3cm]{}
+
+\subsection{Đối chiếu KPL và RISC-V}
+\begin{tabularx}{\linewidth}{|L{4.2cm}|L{6cm}|Y|}
+\hline\hdr \textbf{Dòng KPL} & \textbf{Mã RISC-V tương ứng} & \textbf{Giải thích}\\\hline
+x := READI & & \\\hline
+y := READI & & \\\hline
+call Swap(x, y) & & \\\hline
+Đầu thủ tục Swap & & \\\hline
+tmp := a & & \\\hline
+a := b & & \\\hline
+b := tmp & & \\\hline
+Cuối thủ tục Swap & & \\\hline
+call WRITEI(x); call WRITELN & & \\\hline
+\end{tabularx}
+
+\subsection{Khung của Swap}
+\begin{tabularx}{\linewidth}{|L{4.5cm}|Y|}
+\hline\hdr \textbf{Offset so với fp (hoặc sp)} & \textbf{Nội dung}\\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+ & \\\hline
+\end{tabularx}
+
+\hd{Giải thích vì sao a, b chứa địa chỉ của x, y chứ không chứa giá trị, và chỉ ra các lệnh lw thực hiện truy cập gián tiếp.}
+
+\subsection{Kết quả chạy trên RARS}
+\hd{Chèn ảnh chụp RARS: nhập 3 rồi 7, chương trình in ra 7 rồi 3.}
+% \includegraphics[width=\linewidth]{rars_swap.png}
+
+% ================== 4 ==================
+\section{So sánh kích thước mã RISC-V}
+
+\hd{Ít nhất ba phiên bản; V0 là bản chạy đúng đầu tiên. Kích thước tính bằng số lệnh máy sau khi RARS khai triển lệnh giả (cột Basic), mỗi lệnh 4 byte. So sánh trên càng nhiều chương trình càng tốt, tối thiểu 5.}
+
+\subsection{Các phiên bản}
+\begin{tabularx}{\linewidth}{|L{2cm}|Y|L{4.2cm}|}
+\hline\hdr \textbf{Phiên bản} & \textbf{Cải tiến so với bản trước (thuật toán)} & \textbf{Cách chạy (tham số, tag Git)}\\\hline
+V0 & Dịch trực tiếp, chưa tối ưu & \\\hline
+V1 & & \\\hline
+V2 & & \\\hline
+\end{tabularx}
+
+\subsection{Kích thước mã}
+\begin{tabularx}{\linewidth}{|Y|L{2.2cm}|L{2.2cm}|L{2.2cm}|L{3.4cm}|}
+\hline\hdr \textbf{Chương trình KPL} & \textbf{V0 (byte)} & \textbf{V1 (byte)} & \textbf{V2 (byte)} & \textbf{Giảm từ V0 đến V2 (\%)}\\\hline
+swap.kpl & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+ & & & & \\\hline
+Tổng & & & & \\\hline
+\end{tabularx}
+
+\hd{Chèn biểu đồ cột: trục ngang là chương trình, mỗi phiên bản một màu.}
+
+\subsection{Phân tích từng cải tiến}
+\hd{Với mỗi cải tiến: mô tả thuật toán, trích mã trước và sau cho cùng một câu lệnh KPL, giải thích vì sao ngữ nghĩa không đổi, nêu trường hợp không áp dụng được.}
+\begin{tabularx}{\linewidth}{|Y|Y|}
+\hline\hdr \textbf{Trước (V0)} & \textbf{Sau (V1)}\\\hline
+ & \\[2cm]\hline
+\end{tabularx}
+
+% ================== Thang điểm ==================
+\begin{vungxoa}
+\section*{\color{xoa}Thang điểm (tham khảo, xóa khi nộp)}
+\begin{tabularx}{\linewidth}{|Y|L{2.5cm}|}
+\hline\rowcolor{xoabg} \textbf{Phần} & \textbf{Điểm}\\\hline
+\itshape Báo cáo (mục 1–4) & \itshape 30\\\hline
+\itshape Slides trình bày rõ thuật toán sinh mã và tối ưu & \itshape 25\\\hline
+\itshape Demo trên RARS & \itshape 15\\\hline
+\itshape Thuyết trình & \itshape 10\\\hline
+\itshape Vấn đáp, kể cả về phần AI làm & \itshape 20\\\hline
+\end{tabularx}
+\end{vungxoa}
+
+% ================== Phụ lục ==================
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\titleformat{\section}{\large\bfseries\color{heading}}{Phụ lục \thesection.}{0.5em}{}
+
+\begin{vungxoa}
+\titleformat{\section}{\large\bfseries\color{xoa}}{Phụ lục \thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{xoa}}{\thesubsection.}{0.5em}{}
+\section{Gợi ý cách dịch (tham khảo, xóa khi nộp)}
+
+Đây là một cách làm đơn giản, đã chạy thử trên RARS 1.6; bạn có thể dùng hoặc thay bằng thiết kế riêng. Gợi ý chỉ là cách dịch thẳng, chưa tối ưu. Từ khóa KPL viết thường; tên thủ tục, hàm có sẵn (READI, WRITEI, WRITELN, …) giữ nguyên chữ hoa như trong bảng ký hiệu của trình biên dịch.
+
+\subsection{Chương trình ví dụ}
+Các mục sau dùng chương trình IncDemo. Thủ tục Inc cộng d vào biến a: a là tham biến (var) nên phép gán a := a + d thay đổi chính biến x của chương trình chính; d là tham trị nên chỉ nhận giá trị 5. Nhập 3 thì chương trình in ra 8.
+\begin{lstlisting}
+program IncDemo;
+var x : integer;
+
+procedure Inc(var a : integer; d : integer);
+begin
+  a := a + d
+end;
+
+begin
+  x := READI;
+  call Inc(x, 5);
+  call WRITEI(x); call WRITELN
+end.
+\end{lstlisting}
+
+Mã RISC-V đầy đủ tương ứng (chạy được ngay trên RARS):
+\begin{lstlisting}[style=xoa,style=asm]
+.data
+x:  .word 0
+.text
+main:
+    mv   fp, sp
+    # x := READI
+    li   a7, 5
+    ecall
+    la   t0, x
+    sw   a0, 0(t0)
+    # call Inc(x, 5)
+    la   a0, x            # var: truyền địa chỉ của x
+    li   a1, 5            # tham trị: truyền giá trị 5
+    jal  Inc
+    # call WRITEI(x)
+    la   t0, x
+    lw   a0, 0(t0)
+    li   a7, 1
+    ecall
+    # call WRITELN
+    li   a0, 10
+    li   a7, 11
+    ecall
+    # kết thúc chương trình
+    li   a7, 10
+    ecall
+
+Inc:
+    addi sp, sp, -16      # cấp phát khung 16 byte
+    sw   ra, 12(sp)       # = -4(fp)
+    sw   fp, 8(sp)        # = -8(fp), liên kết động
+    addi fp, sp, 16       # fp = đáy khung
+    sw   a0, -12(fp)      # a = địa chỉ của x
+    sw   a1, -16(fp)      # d = 5
+    # a := a + d
+    lw   t0, -12(fp)      # t0 = địa chỉ của x
+    lw   t0, 0(t0)        # t0 = x (truy cập gián tiếp)
+    lw   t1, -16(fp)      # t1 = d
+    add  t0, t0, t1       # t0 = x + d
+    lw   t1, -12(fp)      # t1 = địa chỉ của x
+    sw   t0, 0(t1)        # x := x + d
+    lw   ra, -4(fp)
+    mv   sp, fp           # giải phóng khung
+    lw   fp, -8(fp)       # khôi phục fp của bên gọi
+    ret
+\end{lstlisting}
+
+\subsection{Khung thủ tục}
+Khung của Inc có 16 byte: $-4$(fp) chứa ra, $-8$(fp) chứa fp cũ (liên kết động), $-12$(fp) chứa tham số a, $-16$(fp) chứa tham số d; biến cục bộ, nếu có, đặt tiếp ở $-20$(fp), $-24$(fp), … Kích thước khung làm tròn lên bội của 16. Bốn lệnh đầu của Inc là prologue, bốn lệnh cuối là epilogue; mọi thủ tục đều có cặp này, chỉ khác kích thước khung.
+
+\subsection{Biểu thức}
+Dùng t0, t1, … như ngăn xếp: biến đếm top; nạp giá trị vào t(top) rồi tăng top; phép toán hai ngôi gộp t(top$-$2) và t(top$-$1) vào t(top$-$2) rồi giảm top. Trong Inc, biểu thức a + d sinh ra: nạp a vào t0, nạp d vào t1, add t0, t0, t1. Ví dụ khác, x := (x + 2) * y với x, y toàn cục:
+\begin{lstlisting}[style=xoa,style=asm]
+    la   t0, x
+    lw   t0, 0(t0)        # t0 = x
+    li   t1, 2
+    add  t0, t0, t1       # t0 = x + 2
+    la   t1, y
+    lw   t1, 0(t1)        # t1 = y
+    mul  t0, t0, t1       # t0 = (x + 2) * y
+    la   t1, x
+    sw   t0, 0(t1)        # x := t0
+\end{lstlisting}
+
+\subsection{Điều kiện và vòng lặp}
+Nhảy khi điều kiện sai: = dùng bne, != dùng beq, < dùng bge, <= dùng bgt, > dùng ble, >= dùng blt. Ví dụ while i < n do i := i + 1 với i, n toàn cục:
+\begin{lstlisting}[style=xoa,style=asm]
+L1:
+    la   t0, i
+    lw   t0, 0(t0)
+    la   t1, n
+    lw   t1, 0(t1)
+    bge  t0, t1, L2       # i >= n thì thoát
+    la   t0, i
+    lw   t0, 0(t0)
+    addi t0, t0, 1
+    la   t1, i
+    sw   t0, 0(t1)
+    j    L1
+L2:
+\end{lstlisting}
+Câu lệnh if c then s1 else s2: nhảy sang nhãn Else khi c sai, sinh s1, j EndIf, nhãn Else, sinh s2, nhãn EndIf. Vòng for i := lo to hi do s: gán i := lo, nhãn đầu vòng, nhảy ra khi i > hi, sinh s, tăng i, nhảy về đầu vòng. Nhãn sinh từ một bộ đếm (L1, L2, …) để không trùng.
+
+\subsection{Gọi thủ tục, tham trị và tham biến}
+Xem lời gọi call Inc(x, 5) trong A.1. Bên gọi đặt tham số vào a0, a1, …: tham biến truyền địa chỉ (la a0, x), tham trị truyền giá trị (li a1, 5), rồi jal. Bên bị gọi cất tham số vào khung ngay sau prologue. Đọc hoặc ghi tham biến cần hai bước: lw lấy địa chỉ từ khung, rồi lw hoặc sw qua địa chỉ đó. Hàm trả giá trị qua a0. Gọi hàm giữa biểu thức thì cất các thanh ghi t đang dùng vào ngăn xếp trước jal và nạp lại sau đó.
+
+\subsection{Mảng}
+Mảng toàn cục var arr : array(.10.) of integer khai báo arr: .space 40; địa chỉ phần tử arr(.i.) là arr + i $\times$ 4. Mảng cục bộ có địa chỉ gốc fp cộng offset.
+\begin{lstlisting}[style=xoa,style=asm]
+    # arr(.i.) := 7
+    la   t0, arr
+    la   t1, i
+    lw   t1, 0(t1)
+    slli t1, t1, 2        # i * 4
+    add  t0, t0, t1
+    li   t1, 7
+    sw   t1, 0(t0)
+\end{lstlisting}
+
+\subsection{Vào/ra và khung chương trình}
+READI: a7 = 5, kết quả ở a0. READC: a7 = 12, kết quả ở a0. WRITEI: a0 = giá trị, a7 = 1. WRITEC: a0 = mã ký tự, a7 = 11. WRITELN: a0 = 10, a7 = 11. Kết thúc: a7 = 10. Mỗi dịch vụ gọi bằng ecall. RARS chạy từ lệnh đầu tiên của .text, nên như trong A.1: thân chương trình chính sinh trước, kết thúc bằng lời gọi thoát, rồi mới đến các thủ tục.
+
+\subsection{Liên kết tĩnh (không bắt buộc)}
+Liên kết động là fp cũ ở $-8$(fp), trỏ tới khung của bên gọi. Liên kết tĩnh trỏ tới khung của thủ tục bao ngoài, nơi thủ tục được khai báo; chỉ cần khi thủ tục lồng nhau truy cập biến của thủ tục ngoài. Ví dụ q và r cùng khai báo trong p, r gọi q: liên kết động của q trỏ tới r, liên kết tĩnh trỏ tới p; q đọc biến x của p bằng lw t0, SL(fp) rồi lw t1, X\_OFF(t0). Nếu không hỗ trợ thủ tục lồng nhau và biến toàn cục nằm trong .data thì bỏ hẳn liên kết tĩnh.
+\end{vungxoa}
+
+\titleformat{\section}{\large\bfseries\color{heading}}{Phụ lục \thesection.}{0.5em}{}
+\section{Minh chứng sử dụng AI}
+\hd{Liệt kê P1, P2, …: link hoặc ảnh chụp hội thoại, prompt chính, ghi chú ngắn.}
+
+\section{Hướng dẫn biên dịch và chạy}
+\hd{Lệnh biên dịch trình biên dịch KPL, lệnh sinh mã cho từng phiên bản, cách chạy trên RARS.}
+
+\section{Mã RISC-V đầy đủ}
+\hd{Tệp .s đầy đủ sinh ra cho swap.kpl (nếu không đặt hết ở mục 3.2).}
+
+\end{document}

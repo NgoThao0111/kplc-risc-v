@@ -12,7 +12,6 @@ kplc
 run/
 
 # LaTeX build artifacts (adjust if "latex" is a binary name)
-latex
 *.aux
 *.log
 *.fdb_latexmk
@@ -29,3 +28,4 @@ Thumbs.db
 *.swp
 *~
 other
+*.jar
