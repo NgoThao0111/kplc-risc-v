@@ -29,6 +29,7 @@ char* getRegisterName(Register regCode) {
     case R_ZERO: return "zero";
     case R_RA:   return "ra";
     case R_SP:   return "sp";
+    case R_GP:   return "gp";
     case R_FP:   return "fp";
     case R_T0:   return "t0";
     case R_T1:   return "t1";

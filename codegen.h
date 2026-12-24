@@ -16,7 +16,8 @@
  *   từ 2  : -12(fp)  liên kết tĩnh (chỉ có ở thủ tục lồng trong thủ tục/hàm khác)
  *   tiếp  :          giá trị trả về (chỉ có ở hàm)
  *   tiếp  :          tham số, rồi biến cục bộ
- * Biến của chương trình chính là biến toàn cục, đặt trong .data.
+ * Biến của chương trình chính là biến toàn cục, đặt trong .data và được truy cập
+ * qua gp (gp = địa chỉ biến đầu tiên, nạp một lần ở đầu main).
  */
 #define RESERVED_WORDS 2
 #define WORD_SIZE 4
@@ -95,6 +96,7 @@ int isPredefinedProcedure(Object* proc);
 int isPredefinedFunction(Object* func);
 
 void initCodeBuffer(void);
+void optimizeCodeBuffer(void);
 void printCodeBuffer(void);
 void cleanCodeBuffer(void);
 

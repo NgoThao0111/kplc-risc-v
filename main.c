@@ -58,6 +58,8 @@ int main(int argc, char *argv[]) {
     return -1;
   }
 
+  optimizeCodeBuffer();
+
   if (serialize(argv[2]) == IO_ERROR) {
     printf("Can\'t write output file!\n");
     return -1;

@@ -9,6 +9,7 @@
 #include <string.h>
 #include "reader.h"
 #include "codegen.h"
+#include "optimizer.h"
 
 #define CODE_SIZE 10000
 #define MAX_TEMP_REGS 7        /* t0..t6 */
@@ -17,6 +18,8 @@
 #define MAX_GLOBALS 500
 #define MAX_PROCS 500
 #define LABEL_LEN 32
+#define IMM_MIN (-2048)         /* hằng tức thời 12 bit của addi, lw, sw */
+#define IMM_MAX 2047
 
 extern SymTab* symtab;
 
@@ -45,6 +48,7 @@ int callDepth = 0;
 Object* globalObjs[MAX_GLOBALS];
 char globalLabels[MAX_GLOBALS][LABEL_LEN];
 int globalSizes[MAX_GLOBALS];
+int globalOffsets[MAX_GLOBALS];  /* so với gp */
 int globalCount = 0;
 
 /* nhãn của các thủ tục, hàm; codeAddress của thủ tục/hàm là chỉ số trong bảng này */
@@ -89,9 +93,21 @@ int isProducer(OpCode op) {
   }
 }
 
+static int fitsImm(int v) { return v >= IMM_MIN && v <= IMM_MAX; }
+
+/* Nếu lệnh vừa sinh là "li r, c" thì bỏ lệnh đó, trả hằng về qua *c.
+ * Chỉ gọi khi r là thanh ghi đỉnh, giá trị của r chưa được dùng ở đâu. */
+static int takeConstant(Register r, int* c) {
+  Instruction* last = lastInstruction();
+  if (last == NULL || last->op != OP_LI || last->rd != r) return 0;
+  *c = last->imm;
+  codeBlock->codeCount--;
+  return 1;
+}
+
 /* Lấy giá trị ở đỉnh để ghi vào bộ nhớ (chưa giảm top).
  * Nếu lệnh vừa sinh là "mv t(top-1), a0" (kết quả của hàm, READI, READC)
- * thì bỏ lệnh đó và ghi thẳng a0. */
+ * thì bỏ lệnh đó và ghi thẳng a0; nếu là "li t(top-1), 0" thì ghi thẳng zero. */
 static Register valueReg(void) {
   Register r = topReg();
   Instruction* last = lastInstruction();
@@ -99,12 +115,16 @@ static Register valueReg(void) {
     codeBlock->codeCount--;
     return R_A0;
   }
+  if (last != NULL && last->op == OP_LI && last->rd == r && last->imm == 0) {
+    codeBlock->codeCount--;
+    return R_ZERO;
+  }
   return r;
 }
 
 /* Thanh ghi tạm để tính địa chỉ khi ghi giá trị value */
 static Register scratchReg(Register value) {
-  if (value == R_A0) return topReg();      /* t(top-1) đã rảnh */
+  if (value != topReg()) return topReg();      /* t(top-1) đã rảnh */
   if (top >= MAX_TEMP_REGS)
     codegenError("expression too complex: out of temporary registers t0-t6");
   return tempReg(top);
@@ -186,12 +206,25 @@ static int isProcLabel(const char* name) {
   return 0;
 }
 
-static const char* globalLabel(Object* var) {
+static int globalIndex(Object* var) {
   int i;
   for (i = 0; i < globalCount; i++)
-    if (globalObjs[i] == var) return globalLabels[i];
+    if (globalObjs[i] == var) return i;
   codegenError("unknown global variable");
-  return NULL;
+  return -1;
+}
+
+/* Tìm cách truy cập biến toàn cục: trả về thanh ghi nền, offset đặt vào *offset.
+ * Bình thường là gp; biến nằm quá xa gp thì nạp địa chỉ vào reg bằng la. */
+static Register genGlobalBase(Object* var, Register reg, int* offset) {
+  int i = globalIndex(var);
+  if (fitsImm(globalOffsets[i])) {
+    *offset = globalOffsets[i];
+    return R_GP;
+  }
+  emitLa(codeBlock, reg, globalLabels[i]);
+  *offset = 0;
+  return reg;
 }
 
 /* Đưa vào reg địa chỉ khung của phạm vi cách phạm vi hiện tại level mức
@@ -266,6 +299,8 @@ void declareGlobalVariables(void) {
       sprintf(globalLabels[globalCount], "%s_", var->name);
     else strcpy(globalLabels[globalCount], var->name);
     globalSizes[globalCount] = sizeOfType(var->varAttrs->type) * WORD_SIZE;
+    globalOffsets[globalCount] = (globalCount == 0) ? 0 :
+      globalOffsets[globalCount - 1] + globalSizes[globalCount - 1];
     globalCount ++;
   }
 }
@@ -283,27 +318,35 @@ CodeAddress newProcedureLabel(char* name) {
 /******************* biến, tham số, giá trị trả về ******************************/
 
 void genVariableAddress(Object* var) {
-  if (isGlobalScope(VARIABLE_SCOPE(var)))
-    emitLa(codeBlock, pushReg(), globalLabel(var));
-  else genSlotAddress(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
+  Register r, base;
+  int offset;
+  if (isGlobalScope(VARIABLE_SCOPE(var))) {
+    r = pushReg();
+    base = genGlobalBase(var, r, &offset);
+    if (base != r) emitI(codeBlock, OP_ADDI, r, base, offset);
+  } else genSlotAddress(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
 }
 
 void genVariableValue(Object* var) {
-  Register r;
+  Register r, base;
+  int offset;
   if (isGlobalScope(VARIABLE_SCOPE(var))) {
     r = pushReg();
-    emitLa(codeBlock, r, globalLabel(var));
-    emitLw(codeBlock, r, 0, r);
+    base = genGlobalBase(var, r, &offset);
+    emitLw(codeBlock, r, offset, base);
   } else genSlotValue(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
 }
 
 void genVariableStore(Object* var) {
-  Register v, a;
+  Register v, base;
+  int offset;
   if (isGlobalScope(VARIABLE_SCOPE(var))) {
     v = valueReg();
-    a = scratchReg(v);
-    emitLa(codeBlock, a, globalLabel(var));
-    emitSw(codeBlock, v, 0, a);
+    /* chỉ cần thanh ghi tạm khi biến nằm ngoài tầm của gp */
+    if (fitsImm(globalOffsets[globalIndex(var)])) base = R_NONE;
+    else base = scratchReg(v);
+    base = genGlobalBase(var, base, &offset);
+    emitSw(codeBlock, v, offset, base);
     top--;
   } else genSlotStore(computeNestedLevel(VARIABLE_SCOPE(var)), variableOffset(var));
 }
@@ -441,7 +484,7 @@ void genBlockEntry(void) {
   if (owner->kind == OBJ_PROGRAM) {
     codeBlock = mainBlock;
     genLabel("main");
-    emitMv(codeBlock, R_FP, R_SP);
+    if (globalCount > 0) emitLa(codeBlock, R_GP, globalLabels[0]);
     return;
   }
 
@@ -629,13 +672,31 @@ void genLoadIndirect(void) {
   emitLw(codeBlock, r, 0, r);
 }
 
+/* Phép tính 32 bit, tràn thì quay vòng như lệnh máy */
+static int wrapAdd(int a, int b) { return (int) ((unsigned) a + (unsigned) b); }
+static int wrapSub(int a, int b) { return (int) ((unsigned) a - (unsigned) b); }
+static int wrapMul(int a, int b) { return (int) ((unsigned) a * (unsigned) b); }
+
+/* k nếu c = 2^k, ngược lại -1 */
+static int log2Exact(int c) {
+  int k;
+  for (k = 0; k < 31; k++)
+    if (c == (1 << k)) return k;
+  return -1;
+}
+
 /* nhân chỉ số ở đỉnh với kích thước phần tử (tính theo từ) */
 void genScale(int elementSize) {
   int bytes = elementSize * WORD_SIZE;
   int shift = 0;
   Register r = topReg();
   Register s;
+  int c;
 
+  if (takeConstant(r, &c)) {
+    genLi(r, wrapMul(c, bytes));
+    return;
+  }
   while ((1 << shift) < bytes) shift++;
   if ((1 << shift) == bytes) {
     emitI(codeBlock, OP_SLLI, r, r, shift);
@@ -647,70 +708,93 @@ void genScale(int elementSize) {
   }
 }
 
+/* Các phép toán hai ngôi: toán hạng phải là hằng (lệnh cuối là li) thì dùng dạng
+ * tức thời; cả hai đều là hằng thì tính luôn. */
 void genAdd(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapAdd(x, y)); return; }
+    if (y == 0) return;
+    if (fitsImm(y)) { genAddi(y); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_ADD, a, a, b);
 }
 
 void genSub(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapSub(x, y)); return; }
+    if (y == 0) return;
+    if (y >= -IMM_MAX && y <= -IMM_MIN) { genAddi(-y); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_SUB, a, a, b);
 }
 
 void genMul(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y, k;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapMul(x, y)); return; }
+    if (y == 0) { genLi(a, 0); return; }
+    if (y == 1) return;
+    k = log2Exact(y);
+    if (k > 0) { emitI(codeBlock, OP_SLLI, a, a, k); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_MUL, a, a, b);
 }
 
 void genDiv(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (y == 1) return;
+    if (y == 0) b = R_ZERO;           /* chia cho 0: để lúc chạy quyết định */
+    else if (takeConstant(a, &x)) {
+      genLi(a, (y == -1) ? wrapSub(0, x) : x / y);
+      return;
+    } else genLi(b, y);
+  }
   emitR(codeBlock, OP_DIV, a, a, b);
 }
 
 void genNeg(void) {
   Register r = topReg();
-  emitNeg(codeBlock, r, r);
+  int x;
+  if (takeConstant(r, &x)) genLi(r, wrapSub(0, x));
+  else emitNeg(codeBlock, r, r);
 }
 
-Instruction* genBeq(void) {
+/* So sánh hai giá trị ở đỉnh rồi rẽ nhánh; hằng 0 dùng thanh ghi zero */
+static Instruction* genBranch(OpCode op) {
   Register b = popReg();
   Register a = popReg();
-  return emitBranch(codeBlock, OP_BEQ, a, b, "");
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) {
+      if (x == 0) a = R_ZERO;
+      else genLi(a, x);
+    }
+    if (y == 0) b = R_ZERO;
+    else genLi(b, y);
+  }
+  return emitBranch(codeBlock, op, a, b, "");
 }
 
-Instruction* genBne(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BNE, a, b, "");
-}
-
-Instruction* genBlt(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BLT, a, b, "");
-}
-
-Instruction* genBge(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BGE, a, b, "");
-}
-
-Instruction* genBgt(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BGT, a, b, "");
-}
-
-Instruction* genBle(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BLE, a, b, "");
-}
+Instruction* genBeq(void) { return genBranch(OP_BEQ); }
+Instruction* genBne(void) { return genBranch(OP_BNE); }
+Instruction* genBlt(void) { return genBranch(OP_BLT); }
+Instruction* genBge(void) { return genBranch(OP_BGE); }
+Instruction* genBgt(void) { return genBranch(OP_BGT); }
+Instruction* genBle(void) { return genBranch(OP_BLE); }
 
 /* đỉnh = đỉnh + imm (addi, không cần nạp hằng vào thanh ghi khác) */
 void genAddi(int imm) {
@@ -755,6 +839,15 @@ void initCodeBuffer(void) {
   mainBlock = createCodeBlock(CODE_SIZE);
   subBlock = createCodeBlock(CODE_SIZE);
   codeBlock = subBlock;
+}
+
+/* Gọi một lần sau khi dịch xong (mọi nhãn nhảy đã được điền) */
+void optimizeCodeBuffer(void) {
+  trackValues(mainBlock);
+  trackValues(subBlock);
+  /* không lệnh nào dùng gp thì bỏ "la gp, ..." ở đầu main */
+  if (!usesRegister(mainBlock, R_GP) && !usesRegister(subBlock, R_GP))
+    removeWrites(mainBlock, R_GP);
 }
 
 static void writeBlock(CodeBlock* block, FILE* f) {

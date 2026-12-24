@@ -30,7 +30,7 @@ typedef enum{
 } OpCode;
 
 typedef enum{
-  R_ZERO, R_RA, R_SP, R_FP,
+  R_ZERO, R_RA, R_SP, R_GP, R_FP,
   R_T0, R_T1, R_T2, R_T3, R_T4, R_T5, R_T6,
   R_A0, R_A1, R_A2, R_A3, R_A4, R_A5, R_A6, R_A7,
   R_NONE // tham số khi không cần thanh ghi
