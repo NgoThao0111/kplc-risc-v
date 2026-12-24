@@ -51,8 +51,17 @@ int main(int argc, char *argv[]) {
   for ( i = 3; i < argc; i ++) 
     analyseParam(argv[i]);
 
+  /* lượt 1: thu thập thông tin về biến, bỏ mã sinh ra */
   initCodeBuffer();
+  if (compile(argv[1]) == IO_ERROR) {
+    printf("Can\'t read input file!\n");
+    return -1;
+  }
 
+  allocateRegisters();
+  resetCodeBuffer();
+
+  /* lượt 2: sinh mã thật, biến đã có thanh ghi */
   if (compile(argv[1]) == IO_ERROR) {
     printf("Can\'t read input file!\n");
     return -1;

@@ -4,7 +4,7 @@
  *   regValue[r] : số hiệu giá trị đang nằm trong thanh ghi r
  *   slots[]     : số hiệu giá trị của các ô nhớ off(gp), off(fp) đã biết
  *   consts[]    : số hiệu của các hằng đã gặp
- * Bảng được xoá khi gặp nhãn hoặc jal. sw qua con trỏ chỉ xoá slots[], vì thanh ghi
+ * Bảng được xoá khi gặp nhãn; jal chỉ giữ lại các thanh ghi s của biến cục bộ. sw qua con trỏ chỉ xoá slots[], vì thanh ghi
  * không bị ảnh hưởng.
  */
 
@@ -20,6 +20,8 @@ static int regValue[R_NONE + 1];
 
 static struct { Register base; int offset; int value; } slots[MAX_SLOTS];
 static int slotCount;
+
+static int globalRegCount;          /* s1..s<globalRegCount> giữ biến toàn cục */
 
 static struct { int constant; int value; } consts[MAX_CONSTS];
 static int constCount;
@@ -53,6 +55,14 @@ static void forgetAll(void) {
   constCount = 0;
   for (r = 0; r <= R_NONE; r++) regValue[r] = newValue();
   regValue[R_ZERO] = constantValue(0);
+}
+
+/* Sau jal: thủ tục được gọi có thể đổi bộ nhớ, t, a và biến toàn cục trong s */
+static void forgetAfterCall(void) {
+  int r;
+  slotCount = 0;
+  regValue[R_RA] = newValue();
+  for (r = R_T0; r < R_S1 + globalRegCount; r++) regValue[r] = newValue();
 }
 
 static int findSlot(Register base, int offset) {
@@ -98,8 +108,11 @@ static int trackInstruction(Instruction* in) {
 
   switch (in->op) {
   case OP_LABEL:
-  case OP_JAL:
     forgetAll();
+    return 1;
+
+  case OP_JAL:
+    forgetAfterCall();
     return 1;
 
   case OP_LI:
@@ -161,8 +174,9 @@ static int trackInstruction(Instruction* in) {
   }
 }
 
-void trackValues(CodeBlock* block) {
+void trackValues(CodeBlock* block, int globalRegs) {
   int i, n = 0;
+  globalRegCount = globalRegs;
   forgetAll();
   for (i = 0; i < block->codeCount; i++)
     if (trackInstruction(&block->code[i]))
@@ -170,15 +184,50 @@ void trackValues(CodeBlock* block) {
   block->codeCount = n;
 }
 
+static int readsRegister(Instruction* in, Register reg) {
+  return in->rs1 == reg || in->rs2 == reg || (in->op == OP_SW && in->rd == reg);
+}
+
 int usesRegister(CodeBlock* block, Register reg) {
   int i;
-  Instruction* in;
-  for (i = 0; i < block->codeCount; i++) {
-    in = &block->code[i];
-    if (in->rs1 == reg || in->rs2 == reg) return 1;
-    if (in->op == OP_SW && in->rd == reg) return 1;
-  }
+  for (i = 0; i < block->codeCount; i++)
+    if (readsRegister(&block->code[i], reg)) return 1;
   return 0;
+}
+
+/* Giá trị của reg ngay trước lệnh start chắc chắn không được đọc.
+ * Chỉ xét đoạn mã chạy thẳng; gặp lệnh chuyển điều khiển thì coi như có đọc. */
+static int isDeadAt(CodeBlock* block, int start, Register reg) {
+  int i;
+  Instruction* in;
+  for (i = start; i < block->codeCount; i++) {
+    in = &block->code[i];
+    if (readsRegister(in, reg)) return 0;
+    if (in->rd == reg) return 1;
+    switch (in->op) {
+    case OP_BEQ: case OP_BNE: case OP_BLT: case OP_BGE: case OP_BGT: case OP_BLE:
+    case OP_J: case OP_JAL: case OP_RET:
+      return 0;
+    default:
+      break;
+    }
+  }
+  return 1;                      /* hết main: chương trình kết thúc */
+}
+
+void removeDeadInits(CodeBlock* block, int globalRegs) {
+  int i, n = 0;
+  int inInits = 1;               /* còn ở dãy lệnh khởi tạo đầu main */
+  Instruction in;
+  for (i = 0; i < block->codeCount; i++) {
+    in = block->code[i];
+    if (in.op != OP_LABEL && in.op != OP_LA &&
+        !(in.op == OP_LI && in.rd >= R_S1 && in.rd < R_S1 + globalRegs))
+      inInits = 0;
+    if (inInits && in.op == OP_LI && isDeadAt(block, i + 1, in.rd)) continue;
+    block->code[n++] = in;
+  }
+  block->codeCount = n;
 }
 
 void removeWrites(CodeBlock* block, Register reg) {

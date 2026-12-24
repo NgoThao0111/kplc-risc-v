@@ -18,6 +18,15 @@
  *   tiếp  :          tham số, rồi biến cục bộ
  * Biến của chương trình chính là biến toàn cục, đặt trong .data và được truy cập
  * qua gp (gp = địa chỉ biến đầu tiên, nạp một lần ở đầu main).
+ *
+ * Chương trình được dịch hai lượt: lượt 1 thu thập thông tin về biến, sau đó
+ * allocateRegisters() chọn thanh ghi, lượt 2 sinh mã thật:
+ *   - biến toàn cục đơn: một thanh ghi s cố định cho cả chương trình;
+ *   - tham số, biến cục bộ, giá trị trả về của thủ tục lá: thanh ghi t, a;
+ *   - của thủ tục khác: thanh ghi s, giá trị cũ của s được cất vào chính ô dành
+ *     cho biến đó trong khung;
+ *   - mảng, biến bị truyền var, biến bị thủ tục con dùng: bộ nhớ như trên.
+ * Thủ tục lá không dùng ô nào trong khung thì không tạo khung.
  */
 #define RESERVED_WORDS 2
 #define WORD_SIZE 4
@@ -96,6 +105,8 @@ int isPredefinedProcedure(Object* proc);
 int isPredefinedFunction(Object* func);
 
 void initCodeBuffer(void);
+void allocateRegisters(void);
+void resetCodeBuffer(void);
 void optimizeCodeBuffer(void);
 void printCodeBuffer(void);
 void cleanCodeBuffer(void);

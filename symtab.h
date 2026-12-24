@@ -111,6 +111,7 @@ typedef struct ParameterAttributes_ ParameterAttributes;
 struct Object_ {
   char name[MAX_IDENT_LEN];
   enum ObjectKind kind;
+  int declIndex;          // số thứ tự khai báo, giống nhau ở cả hai lượt dịch
   union {
     ConstantAttributes* constAttrs;
     VariableAttributes* varAttrs;

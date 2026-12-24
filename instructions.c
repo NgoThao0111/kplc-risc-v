@@ -46,6 +46,17 @@ char* getRegisterName(Register regCode) {
     case R_A5:   return "a5";
     case R_A6:   return "a6";
     case R_A7:   return "a7";
+    case R_S1:   return "s1";
+    case R_S2:   return "s2";
+    case R_S3:   return "s3";
+    case R_S4:   return "s4";
+    case R_S5:   return "s5";
+    case R_S6:   return "s6";
+    case R_S7:   return "s7";
+    case R_S8:   return "s8";
+    case R_S9:   return "s9";
+    case R_S10:  return "s10";
+    case R_S11:  return "s11";
     case R_NONE: return "";
     default:     return "<unknown-register>";
   }

@@ -292,8 +292,12 @@ Object* findObject(ObjectNode *objList, char *name) {
 
 /******************* others ******************************/
 
+static int declCount = 0;
+
 void initSymTab(void) {
   Object* param;
+
+  declCount = 0;
 
   symtab = (SymTab*) malloc(sizeof(SymTab));
   symtab->globalObjectList = NULL;
@@ -350,6 +354,8 @@ void exitBlock(void) {
 
 void declareObject(Object* obj) {
   Object* owner;
+
+  obj->declIndex = declCount ++;
 
   if (symtab->currentScope == NULL)  //  globalObject
     addObject(&(symtab->globalObjectList), obj);
