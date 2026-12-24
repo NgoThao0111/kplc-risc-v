@@ -1,0 +1,319 @@
+% Slide: Sinh mã RISC-V cho ngôn ngữ KPL
+% Biên dịch (trong thư mục latex/slide):  pdflatex Slide_KPL_RISCV.tex  (chạy 2 lần)
+\documentclass[t, aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb}
+\usepackage{lmodern}
+\usepackage{array,booktabs,colortbl}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usetikzlibrary{decorations.pathreplacing}
+
+\def\slideContentLeftMargin{0.6cm}
+\def\slideContentRightMargin{0.8cm}
+\def\hustHeaderHeight{1cm}
+\def\slideContentBotMargin{3.5cm}
+\usepackage[blue, 169]{beamerthemeHUST}
+
+\renewcommand{\titlePageTitleX}{-0.5cm}
+\renewcommand{\titlePageTitleY}{-0.5cm}
+\renewcommand{\hustTitleAlign}{\alignLeft}
+\renewcommand{\hustSubtitleAlign}{\alignLeft}
+\renewcommand{\hustAuthorAlign}{\alignLeft}
+\renewcommand{\hustInstAlign}{\alignLeft}
+
+\setbeamercolor{structure}{fg=hustprimary}
+\setbeamercolor{block title}{bg=hustprimary!15,fg=hustprimary}
+\setbeamercolor{block body}{bg=hustprimary!4,fg=black}
+\setbeamerfont{block title}{size=\small,series=\bfseries}
+\setbeamerfont{block body}{size=\footnotesize}
+\addtobeamertemplate{block begin}{\vspace{-5pt}}{}
+\setlength{\leftmargini}{1.2em}
+\newcommand{\reg}[1]{\texttt{#1}}
+\newcommand{\hd}[1]{\textbf{\color{hustprimary}#1}}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Sinh mã RISC-V\\cho ngôn ngữ KPL}
+\subtitle{Cách sinh mã và tối ưu qua ba phiên bản}
+% TODO: điền họ tên, MSSV, lớp
+\author{Ngô Thanh Thảo -- 20235837}
+
+\begin{document}
+
+% ---------- 1 ----------
+\showPageNumber
+\husttitlepage
+\useStyleLogoOnly
+\useThinBar
+
+% ================== PHẦN 1: CÁCH SINH MÃ ==================
+% ---------- 2 ----------
+\begin{frame}{1. Sinh mã: quy ước thanh ghi}
+  \small
+  \begin{tabular}{@{}L{2.2cm}L{11.6cm}@{}}
+    \toprule
+    \hd{Thanh ghi} & \hd{Vai trò}\\\midrule
+    \reg{t0}--\reg{t6} & Ngăn xếp tính biểu thức: biến đếm \reg{top} chỉ thanh ghi trống kế tiếp\\
+    \reg{t6} & Ngay trước lời gọi: mang liên kết tĩnh cho thủ tục lồng nhau\\
+    \reg{a0}--\reg{a7} & Truyền tối đa 8 tham số; \reg{a0} chứa giá trị hàm trả về\\
+    \reg{a7}, \reg{a0} & Mã dịch vụ và dữ liệu của \reg{ecall} khi vào/ra\\
+    \reg{sp} & Đỉnh ngăn xếp, luôn chỉ địa chỉ thấp nhất đang dùng\\
+    \reg{fp} & Mốc cố định của khung; mọi ô trong khung có offset âm so với \reg{fp}\\
+    \reg{ra} & Địa chỉ trở về, được cất vào khung ở prologue\\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  Phần 1 mô tả bản V0. V1 dùng thêm \reg{gp}, V2 dùng thêm \reg{s1}--\reg{s11} (xem phần 2).
+\end{frame}
+
+% ---------- 3 ----------
+\begin{frame}{1. Sinh mã: khung ngăn xếp của thủ tục, hàm}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm,y=0.62cm,font=\footnotesize]
+        \foreach \i/\t/\c in {0/{\reg{ra}: địa chỉ trở về}/20,1/{\reg{fp} cũ: liên kết động}/20,
+          2/{Liên kết tĩnh (nếu lồng nhau)}/10,3/{Giá trị trả về (nếu là hàm)}/10,
+          4/{Tham số}/4,5/{Biến cục bộ, mảng}/4,6/{Phần đệm cho đủ bội 16}/0}
+          \draw[fill=hustprimary!\c,draw=black!50] (0,-\i) rectangle node{\t} (4.7,-\i-1);
+        \node[left] at (0,-0.5) {$-4$};
+        \node[left] at (0,-1.5) {$-8$};
+        \node[left] at (0,-2.5) {$-12$};
+        \draw[->,thick,hustprimary] (5.5,0) node[right]{\reg{fp}} -- (4.75,0);
+        \draw[->,thick,hustprimary] (5.5,-7) node[right]{\reg{sp}} -- (4.75,-7);
+        \draw[->,black!60] (5.3,-1.3) -- node[right,align=left]{địa chỉ\\giảm} (5.3,-4.8);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \small
+      \begin{itemize}\setlength{\itemsep}{3pt}
+        \item Offset tính theo \reg{fp}, mỗi từ 4 byte.
+        \item Chỉ cấp ô liên kết tĩnh và giá trị trả về khi cần.
+        \item Khung làm tròn lên bội của 16 byte.
+        \item \hd{Liên kết động}: khung của bên gọi, dùng để khôi phục khi trở về.
+        \item \hd{Liên kết tĩnh}: khung của thủ tục bao ngoài, dùng để tìm biến ngoài.
+        \item Ví dụ \reg{Swap}: \reg{ra}, \reg{fp} cũ, \reg{a}, \reg{b}, \reg{tmp} là 20 byte, cấp 32 byte.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------- 4 ----------
+\begin{frame}{1. Sinh mã: prologue, epilogue và lời gọi thủ tục}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Prologue: dựng khung (bên bị gọi)}
+        \begin{enumerate}
+          \item Hạ \reg{sp} để cấp phát khung
+          \item Cất \reg{ra} và \reg{fp} của bên gọi
+          \item Đặt \reg{fp} về đáy khung (địa chỉ cao nhất)
+          \item Cất liên kết tĩnh (nếu có) và các tham số
+        \end{enumerate}
+      \end{block}
+      \begin{block}{Epilogue: trả lại trạng thái cũ}
+        \begin{enumerate}
+          \item Hàm: nạp giá trị trả về vào \reg{a0}
+          \item Khôi phục \reg{ra}
+          \item Đưa \reg{sp} về \reg{fp} để giải phóng khung
+          \item Khôi phục \reg{fp} cũ rồi \reg{ret}
+        \end{enumerate}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Bên gọi}
+        \begin{enumerate}
+          \item Cất các thanh ghi \reg{t}, \reg{a} đang giữ giá trị dở dang
+          \item Tính từng đối số, đặt vào \reg{a0}, \reg{a1}, \dots
+          \item Đặt liên kết tĩnh vào \reg{t6} nếu cần
+          \item \reg{jal}, sau đó nạp lại các thanh ghi đã cất
+          \item Hàm: lấy kết quả từ \reg{a0}
+        \end{enumerate}
+      \end{block}
+      \small
+      \hd{Vì sao phải cất \reg{ra}?} Thủ tục P gọi Q thì \reg{jal} ghi đè \reg{ra}; không cất thì P không trở về đúng chỗ.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------- 5 ----------
+\begin{frame}{1. Sinh mã: biến, tham số và mảng}
+  \small
+  \begin{tabular}{@{}L{3.1cm}L{4.1cm}L{6.4cm}@{}}
+    \toprule
+    \hd{Đối tượng} & \hd{Nơi đặt} & \hd{Cách truy cập}\\\midrule
+    Biến toàn cục & Vùng \reg{.data} & Nạp địa chỉ nhãn, rồi đọc hoặc ghi\\
+    Biến cục bộ & Trong khung & Đọc, ghi trực tiếp qua offset so với \reg{fp}\\
+    Biến thủ tục ngoài & Khung của thủ tục ngoài & Đi theo liên kết tĩnh từng mức\\
+    Tham trị & Khung chứa \textbf{giá trị} & Như biến cục bộ, không ảnh hưởng bên gọi\\
+    Tham biến (\reg{var}) & Khung chứa \textbf{địa chỉ} & Lấy địa chỉ từ khung, rồi đọc, ghi qua nó\\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  \hd{Mảng}
+  \begin{itemize}\setlength{\itemsep}{2pt}
+    \item Địa chỉ phần tử = địa chỉ gốc + chỉ số $\times$ kích thước phần tử; chỉ số bắt đầu từ 0.
+    \item Kích thước là lũy thừa của 2 thì dịch bit, ngược lại thì nhân.
+    \item Mảng nhiều chiều: lặp lại công thức cho từng chiều, cộng dồn vào địa chỉ.
+  \end{itemize}
+\end{frame}
+
+% ---------- 6 ----------
+\begin{frame}{1. Sinh mã: biểu thức, điều khiển và vào/ra}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Biểu thức}
+        \begin{itemize}
+          \item Nạp toán hạng: đẩy vào \reg{t(top)}
+          \item Phép hai ngôi: gộp hai thanh ghi trên đỉnh, kết quả nằm ở thanh ghi dưới
+          \item Cần hơn 7 thanh ghi tạm: trình biên dịch báo lỗi
+        \end{itemize}
+      \end{block}
+      \begin{block}{Vào/ra trên RARS (\reg{ecall})}
+        \centering
+        \begin{tabular}{@{}lc@{\hspace{1.2em}}lc@{}}
+          & \reg{a7} & & \reg{a7}\\
+          READI & 5 & WRITEI & 1\\
+          READC & 12 & WRITEC & 11\\
+          Kết thúc & 10 & WRITELN & 11\\
+        \end{tabular}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Điều kiện: nhảy khi sai}
+        \begin{itemize}
+          \item So sánh và rẽ nhánh bằng một lệnh, dùng điều kiện ngược: \reg{<} sinh \reg{bge}, \reg{=} sinh \reg{bne}
+          \item Nhãn đích chưa biết lúc sinh lệnh, điền lại sau
+          \item Nhãn L1, L2, \dots\ lấy từ một bộ đếm nên không trùng
+        \end{itemize}
+      \end{block}
+      \begin{block}{Cấu trúc điều khiển}
+        \begin{itemize}
+          \item \hd{if}: sai thì nhảy tới else hoặc cuối lệnh
+          \item \hd{while}: kiểm tra ở đầu, cuối thân nhảy về đầu
+          \item \hd{for}: gán cận dưới, thoát khi vượt cận trên, tăng 1 sau mỗi vòng
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ================== PHẦN 2: TỐI ƯU ==================
+% ---------- 7 ----------
+\begin{frame}{2. V0: từ máy ảo ngăn xếp sang RISC-V}
+  \small
+  Quy ước: \hd{V0} = nhánh AI-v1, \hd{V1} = nhánh AI-v2, \hd{V2} = nhánh AI-v3.
+
+  \medskip
+  \begin{tabular}{@{}L{2.8cm}L{4.7cm}L{6.1cm}@{}}
+    \toprule
+    & \hd{Codebase gốc} & \hd{V0}\\\midrule
+    Tập lệnh & Lệnh máy ảo ngăn xếp & Lệnh RISC-V có thanh ghi, hằng, nhãn\\
+    Đầu ra & Tệp nhị phân cho máy ảo & Tệp \reg{.s}, chạy thẳng trên RARS\\
+    Tính toán & Trên ngăn xếp bộ nhớ & Trên \reg{t0}--\reg{t6}\\
+    Phép gán & Đẩy địa chỉ trước, giá trị sau & Tính giá trị trước, ghi thẳng vào biến; riêng mảng tính địa chỉ trước\\
+    Điều kiện & Tạo giá trị 0/1 rồi mới nhảy & Một lệnh rẽ nhánh\\
+    Bố cục mã & Theo thứ tự trong nguồn & Hai khối: \reg{main} trước, thủ tục sau\\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  \hd{Phạm vi sửa:} \reg{instructions}, \reg{codegen} và chỗ gọi sinh mã trong \reg{parser}.
+\end{frame}
+
+% ---------- 8 ----------
+\begin{frame}{2. V1: bớt lệnh thừa trong từng đoạn mã}
+  \small
+  \hd{Vấn đề của V0:} nạp lại địa chỉ biến toàn cục, nạp hằng ra thanh ghi, đọc lại giá trị vừa ghi.
+
+  \medskip
+  \begin{tabular}{@{}L{2.9cm}L{6.1cm}L{4.6cm}@{}}
+    \toprule
+    \hd{Cải tiến} & \hd{Cách làm} & \hd{Lợi ích}\\\midrule
+    Thanh ghi nền \reg{gp} & \reg{gp} chỉ đầu \reg{.data}, nạp một lần ở \reg{main}; biến là offset so với \reg{gp} & Mỗi lần truy cập còn 1 lệnh máy thay vì 3\\
+    Hằng tức thời & Đưa hằng vào lệnh cộng, trừ; số 0 dùng \reg{zero}; nhân $2^k$ thành dịch bit & Bỏ lệnh nạp hằng\\
+    Gộp hằng & Hai toán hạng đều là hằng thì tính lúc biên dịch & Bỏ cả phép tính\\
+    Theo dõi giá trị & Duyệt lại mã, nhớ thanh ghi và ô nhớ nào đang giữ giá trị gì & Bỏ lần nạp trùng, đổi đọc bộ nhớ thành chép thanh ghi\\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  \hd{Giữ đúng ngữ nghĩa:} xóa thông tin đã nhớ khi gặp nhãn, lời gọi hoặc ghi qua con trỏ.
+\end{frame}
+
+% ---------- 9 ----------
+\begin{frame}{2. V2: đưa biến từ bộ nhớ vào thanh ghi}
+  \small
+  \hd{Vấn đề của V1:} biến vẫn nằm trong bộ nhớ, thủ tục nhỏ vẫn phải dựng khung đầy đủ.
+
+  \medskip
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Dịch hai lượt}
+        \begin{enumerate}
+          \item \textbf{Lượt 1, thu thập:} số lần dùng biến, biến nào bị lấy địa chỉ, thủ tục nào gọi thủ tục khác
+          \item \textbf{Cấp phát:} ưu tiên biến dùng nhiều nhất
+          \item \textbf{Lượt 2:} sinh mã thật theo kết quả cấp phát
+        \end{enumerate}
+      \end{block}
+      \begin{block}{Bỏ phần thừa của khung}
+        Thủ tục lá (không gọi thủ tục khác) có mọi biến ở thanh ghi thì không cần khung, prologue hay epilogue.
+      \end{block}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}L{3.8cm}L{2.9cm}@{}}
+        \toprule
+        \hd{Loại biến} & \hd{Nơi đặt}\\\midrule
+        Biến, tham số của thủ tục lá & \reg{t}, \reg{a} còn trống\\
+        Biến của thủ tục có gọi thủ tục khác & \reg{s}, cất và khôi phục trong khung\\
+        Biến toàn cục đơn & \reg{s} dành riêng\\
+        Mảng, biến truyền \reg{var}, biến bị thủ tục con dùng & Bộ nhớ, như V1\\
+        \bottomrule
+      \end{tabular}
+
+      \medskip
+      \hd{Đánh đổi:} cất, khôi phục \reg{s} tốn lệnh, nên biến cục bộ dùng từ 3 lần mới được cấp. Đệ quy nhiều vẫn có thể thiệt: example3 (Tháp Hà Nội) thực thi 1763 lệnh, V1 là 1737.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------- 10 ----------
+\pgfplotsset{ver/.style={
+  ybar, width=6.9cm, height=4.1cm, bar width=0.75cm,
+  symbolic x coords={V0,V1,V2}, xtick=data, enlarge x limits=0.3,
+  ymin=0, ymax=62, ytick=\empty, axis y line=none, axis x line*=bottom,
+  axis line style={black!40}, tick style={draw=none},
+  nodes near coords, every node near coord/.append style={font=\small\bfseries,text=black},
+  title style={font=\small\bfseries,text=black,align=center}}}
+\begin{frame}{2. Kết quả với swap.kpl: V2 giảm gần một nửa số lệnh}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}\centering
+      \begin{tikzpicture}
+        \begin{axis}[ver,title={Số lệnh RISC-V sinh ra (tệp \texttt{.s})}]
+          \addplot[fill=hustprimary,draw=none] coordinates {(V0,48) (V1,43) (V2,28)};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}\centering
+      \begin{tikzpicture}
+        \begin{axis}[ver,title={Số lệnh thực thi trên RARS}]
+          \addplot[fill=hustprimary,draw=none] coordinates {(V0,53) (V1,43) (V2,28)};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \vspace{-6pt}
+  \small
+  \begin{itemize}\setlength{\itemsep}{0pt}
+    \item \hd{So với V0:} V2 giảm 42\% số lệnh sinh ra và 47\% số lệnh thực thi; mã máy từ 216 còn 116 byte.
+    \item \hd{V0 $\to$ V1:} giảm ở \reg{main}, từ 28 còn 23 lệnh, chủ yếu nhờ \reg{gp}.
+    \item \hd{V1 $\to$ V2:} giảm ở \reg{Swap}, từ 20 còn 5 lệnh, vì là thủ tục lá nên bỏ được cả khung.
+  \end{itemize}
+  {\scriptsize\color{black!65} Đo bằng RARS 1.6, nhập 3 và 7, cả ba bản in ra 7 và 3. Số thực thi do RARS đếm, không gồm \reg{ecall} kết thúc.\\
+  V0 thực thi nhiều hơn số lệnh sinh ra vì RARS tách mỗi lệnh giả \reg{la} thành 2 lệnh máy.}
+\end{frame}
+
+\end{document}
