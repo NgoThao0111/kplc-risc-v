@@ -21,6 +21,9 @@ run/
 *.out
 *.bbl
 *.blg
+*.snm
+*.nav
+*.xdv
 
 # OS / editor artifacts
 .DS_Store
