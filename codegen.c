@@ -881,6 +881,8 @@ void optimizeCodeBuffer(void) {
   removeUnreachableCode(subBlock);
   optimizeJumps(mainBlock);
   optimizeJumps(subBlock);
+  removeDeadCode(mainBlock);
+  removeDeadCode(subBlock);
 }
 
 static void writeBlock(CodeBlock* block, FILE* f) {

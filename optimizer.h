@@ -12,4 +12,7 @@ void removeUnreachableCode(CodeBlock* block);
 /* Nối các lệnh nhảy liên tiếp, bỏ lệnh nhảy tới ngay lệnh kế tiếp và nhãn không dùng */
 void optimizeJumps(CodeBlock* block);
 
+/* Bỏ các lệnh tính, nạp, ghi mà kết quả bị ghi đè trước khi được đọc, trong khối cơ bản */
+void removeDeadCode(CodeBlock* block);
+
 #endif

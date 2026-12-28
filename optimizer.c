@@ -8,6 +8,7 @@
 /* Lệnh rẽ nhánh có điều kiện chỉ nhảy được khoảng 4096 byte. Mỗi lệnh trong khối dịch
  * thành nhiều nhất 2 lệnh máy (8 byte), nên trong tầm này thì chắc chắn nhảy tới. */
 #define MAX_BRANCH_DISTANCE 500
+#define MAX_DEAD_CELLS 64      /* số ô nhớ sắp bị ghi đè được theo dõi cùng lúc */
 
 /******************* tiện ích ******************************/
 
@@ -146,4 +147,127 @@ void optimizeJumps(CodeBlock* block) {
     changed += removeJumpsToNext(block);
     changed += removeUnusedLabels(block);
   } while (changed);
+}
+
+/******************* bỏ mã chết ******************************/
+
+/* Ô nhớ mà một lệnh lw, sw truy cập */
+typedef enum {
+  CELL_UNKNOWN,                /* qua con trỏ: phần tử mảng, tham biến, liên kết tĩnh */
+  CELL_GLOBAL,                 /* biến toàn cục: offset(nhãn sym) */
+  CELL_FRAME,                  /* biến cục bộ, tham số: offset(fp) */
+  CELL_STACK                   /* vùng cất thanh ghi: offset(sp) */
+} CellKind;
+
+typedef struct {
+  CellKind kind;
+  const char* sym;
+  int offset;
+} Cell;
+
+/* Các ô chắc chắn bị ghi đè trước khi được đọc, tính từ vị trí đang xét trở đi */
+static Cell deadCells[MAX_DEAD_CELLS];
+static int deadCellCount;
+
+static int findDeadCell(Cell* cell) {
+  int i;
+  for (i = 0; i < deadCellCount; i++)
+    if (deadCells[i].kind == cell->kind && deadCells[i].offset == cell->offset &&
+        (cell->kind != CELL_GLOBAL || strcmp(deadCells[i].sym, cell->sym) == 0))
+      return i;
+  return -1;
+}
+
+/* Lệnh kết thúc hoặc mở đầu một khối cơ bản */
+static int isBlockBoundary(OpCode op) {
+  return op == OP_LABEL || op == OP_JAL || op == OP_RET || isJump(op);
+}
+
+/* Lệnh ghi thanh ghi rd (với sw thì rd là thanh ghi nguồn) */
+static int writesRegister(Instruction* in) {
+  return in->rd != R_NONE && in->op != OP_SW;
+}
+
+/* Duyệt xuôi: tìm ô nhớ của từng lệnh lw, sw. Biến toàn cục được truy cập bằng
+ * "la r, X" rồi off(r), nên phải nhớ thanh ghi nào đang giữ địa chỉ của nhãn nào. */
+static void findCells(CodeBlock* block, Cell* cells) {
+  const char* address[R_NONE + 1] = {NULL};
+  Instruction* in;
+  int i;
+  for (i = 0; i < block->codeCount; i++) {
+    in = &block->code[i];
+    if (in->op == OP_LW || in->op == OP_SW) {
+      cells[i].offset = in->imm;
+      cells[i].sym = address[in->rs1];
+      if (in->rs1 == R_FP) cells[i].kind = CELL_FRAME;
+      else if (in->rs1 == R_SP) cells[i].kind = CELL_STACK;
+      else cells[i].kind = (address[in->rs1] != NULL) ? CELL_GLOBAL : CELL_UNKNOWN;
+    }
+    if (isBlockBoundary(in->op)) memset(address, 0, sizeof(address));
+    else if (writesRegister(in)) address[in->rd] = (in->op == OP_LA) ? in->sym : NULL;
+  }
+}
+
+/* Lệnh chỉ có tác dụng ghi vào rd, nên bỏ được nếu rd không được đọc. Không bỏ lệnh đổi
+ * sp, fp, ra; không bỏ lw qua con trỏ vì chỉ số mảng sai có thể gây lỗi lúc chạy. */
+static int isRemovable(Instruction* in, Cell* cell) {
+  if (!writesRegister(in) || in->rd < R_T0) return 0;
+  return in->op != OP_LW || cell->kind != CELL_UNKNOWN;
+}
+
+/* Ghi nhận việc đọc ô nhớ: ô đó không còn là ô chết */
+static void readCell(Cell* cell) {
+  int i;
+  if (cell->kind == CELL_UNKNOWN) deadCellCount = 0;       /* có thể là ô bất kỳ */
+  else if ((i = findDeadCell(cell)) >= 0) deadCells[i] = deadCells[--deadCellCount];
+}
+
+/* Ghi nhận việc ghi ô nhớ, trả về 1 nếu lệnh ghi đó thừa */
+static int writeCell(Cell* cell) {
+  if (cell->kind != CELL_GLOBAL && cell->kind != CELL_FRAME) return 0;
+  if (findDeadCell(cell) >= 0) return 1;
+  if (deadCellCount < MAX_DEAD_CELLS) deadCells[deadCellCount++] = *cell;
+  return 0;
+}
+
+/* Duyệt ngược. isLive[r] = 1: giá trị của r tại vị trí đang xét còn có thể được đọc.
+ * Ở ranh giới khối cơ bản, coi mọi thanh ghi và mọi ô nhớ đều còn được đọc. */
+void removeDeadCode(CodeBlock* block) {
+  char* removed = createFlags(block);
+  Cell* cells = (Cell*) calloc(block->codeCount + 1, sizeof(Cell));
+  char isLive[R_NONE + 1];
+  Instruction* in;
+  int i;
+
+  if (cells == NULL) codegenError("out of memory");
+  findCells(block, cells);
+  memset(isLive, 1, sizeof(isLive));
+  deadCellCount = 0;
+
+  for (i = block->codeCount - 1; i >= 0; i--) {
+    in = &block->code[i];
+    if (isBlockBoundary(in->op)) {
+      memset(isLive, 1, sizeof(isLive));
+      deadCellCount = 0;
+      continue;
+    }
+    if (in->op == OP_ECALL) {
+      isLive[R_A0] = isLive[R_A7] = 1;
+      continue;
+    }
+    if (in->op == OP_SW) {
+      if (writeCell(&cells[i])) { removed[i] = 1; continue; }
+      isLive[in->rd] = 1;
+    } else {
+      if (!isLive[in->rd] && isRemovable(in, &cells[i])) { removed[i] = 1; continue; }
+      isLive[in->rd] = 0;
+      if (in->rd == R_FP) deadCellCount = 0;               /* off(fp) thành ô khác */
+      if (in->op == OP_LW) readCell(&cells[i]);
+    }
+    isLive[in->rs1] = 1;
+    isLive[in->rs2] = 1;
+  }
+  compact(block, removed, 0);
+  free(cells);
+  free(removed);
 }
