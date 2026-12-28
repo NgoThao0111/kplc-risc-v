@@ -879,6 +879,8 @@ void initCodeBuffer(void) {
 void optimizeCodeBuffer(void) {
   removeUnreachableCode(mainBlock);
   removeUnreachableCode(subBlock);
+  optimizeJumps(mainBlock);
+  optimizeJumps(subBlock);
 }
 
 static void writeBlock(CodeBlock* block, FILE* f) {

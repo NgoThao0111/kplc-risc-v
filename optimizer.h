@@ -9,4 +9,7 @@
 /* Bỏ các lệnh mà không đường chạy nào đi tới */
 void removeUnreachableCode(CodeBlock* block);
 
+/* Nối các lệnh nhảy liên tiếp, bỏ lệnh nhảy tới ngay lệnh kế tiếp và nhãn không dùng */
+void optimizeJumps(CodeBlock* block);
+
 #endif
