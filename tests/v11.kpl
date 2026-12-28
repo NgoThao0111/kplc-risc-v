@@ -1,0 +1,47 @@
+PROGRAM  V11;  (* TEST CAC KI THUAT TOI UU CUA V1.1 *)
+VAR  X : INTEGER;
+     Y : INTEGER;
+     Z : INTEGER;
+     A : ARRAY (. 5 .) OF INTEGER;
+
+PROCEDURE  SETVAR(VAR P : INTEGER; V : INTEGER);
+BEGIN
+  X := 1;
+  P := V;               (* P CO THE LA X: PHAI QUEN X = 1 *)
+  CALL  WRITEI(X);      (* 50 *)
+  CALL  WRITELN
+END;
+
+BEGIN
+  Y := 0;
+  FOR  X := 1  TO  6  DO  Y := Y + 1;      (* Y = 6, KHONG BIET LUC DICH *)
+
+  (* 1. TINH HANG LUC DICH *)
+  CALL  WRITEI(32 + 32);            CALL  WRITELN;   (* 64 *)
+  CALL  WRITEI((7 - 2) * 6 / 4);    CALL  WRITELN;   (* 7 *)
+  CALL  WRITEI(- (3 * 5));          CALL  WRITELN;   (* -15 *)
+  A(. 1 + 2 .) := Y;
+  CALL  WRITEI(A(. 3 .));           CALL  WRITELN;   (* 6 *)
+
+  (* 2. GIAN LUOC DAI SO *)
+  CALL  WRITEI(Y + 0);              CALL  WRITELN;   (* 6 *)
+  CALL  WRITEI(Y - 0);              CALL  WRITELN;   (* 6 *)
+  CALL  WRITEI(Y * 1);              CALL  WRITELN;   (* 6 *)
+  CALL  WRITEI(Y / 1);              CALL  WRITELN;   (* 6 *)
+  CALL  WRITEI(Y * 0);              CALL  WRITELN;   (* 0 *)
+
+  (* 3. GIAM CHI PHI TINH TOAN *)
+  CALL  WRITEI(Y * 2);              CALL  WRITELN;   (* 12 *)
+  CALL  WRITEI(Y * 16);             CALL  WRITELN;   (* 96 *)
+  CALL  WRITEI(Y * 3);              CALL  WRITELN;   (* 18, VAN DUNG MUL *)
+
+  (* 4. TRUYEN HANG CUC BO *)
+  X := 3;
+  Z := X + 4;
+  CALL  WRITEI(Z);                  CALL  WRITELN;   (* 7 *)
+  CALL  WRITEI(Y * (Z - X));        CALL  WRITELN;   (* 24 *)
+  IF  Y > 5  THEN  X := 10;                          (* HET KHOI CO BAN *)
+  CALL  WRITEI(X);                  CALL  WRITELN;   (* 10 *)
+  CALL  SETVAR(X, 50);
+  CALL  WRITEI(X);                  CALL  WRITELN    (* 50 *)
+END.
