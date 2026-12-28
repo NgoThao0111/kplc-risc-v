@@ -1,0 +1,59 @@
+PROGRAM  V12;  (* TEST CAC KI THUAT TOI UU CUA V1.2 *)
+CONST  DEBUG = 0;
+VAR  X : INTEGER;
+     Y : INTEGER;
+     Z : INTEGER;
+     A : ARRAY (. 5 .) OF INTEGER;
+
+FUNCTION  SIGN(N : INTEGER) : INTEGER;
+BEGIN
+  IF  N > 0  THEN  SIGN := 1
+  ELSE
+    IF  N < 0  THEN  SIGN := 0 - 1
+    ELSE  SIGN := 0
+END;
+
+PROCEDURE  LOCALS(P : INTEGER);
+VAR  T : INTEGER;
+BEGIN
+  T := P;                    (* CHET: T BI GHI DE *)
+  T := P + 1;
+  CALL  WRITEI(T);           CALL  WRITELN
+END;
+
+BEGIN
+  Y := 0;
+  FOR  X := 1  TO  6  DO  Y := Y + 1;      (* Y = 6, KHONG BIET LUC DICH *)
+
+  (* 1. BO MA KHONG DEN DUOC *)
+  IF  DEBUG = 1  THEN  CALL  WRITEI(111);            (* BO CA IF *)
+  IF  DEBUG = 0  THEN  CALL  WRITEI(1)               (* CHI CON THEN *)
+  ELSE  CALL  WRITEI(222);
+  CALL  WRITELN;                                     (* 1 *)
+  WHILE  DEBUG > 0  DO  CALL  WRITEI(333);           (* BO CA VONG LAP *)
+  X := 5;
+  IF  X = 5  THEN  CALL  WRITEI(2)                   (* NHO TRUYEN HANG *)
+  ELSE  FOR  Z := 1  TO  9  DO  CALL  WRITEI(444);
+  CALL  WRITELN;                                     (* 2 *)
+
+  (* 2. TOI UU DONG DIEU KHIEN *)
+  WHILE  Y > 0  DO
+    IF  Y > 4  THEN  Y := Y - 1                      (* GOTO CUOI IF -> GOTO DAU VONG *)
+    ELSE  Y := Y - 2;
+  CALL  WRITEI(Y);           CALL  WRITELN;          (* 0 *)
+  IF  Y = 0  THEN  BEGIN  END;                       (* NHAY TOI LENH KE TIEP *)
+  CALL  WRITEI(SIGN(7));     CALL  WRITELN;          (* 1 *)
+  CALL  WRITEI(SIGN(0 - 7)); CALL  WRITELN;          (* -1 *)
+  CALL  WRITEI(SIGN(0));     CALL  WRITELN;          (* 0 *)
+
+  (* 3. BO MA CHET *)
+  Z := 100;                                          (* CHET *)
+  Z := Y + 200;
+  CALL  WRITEI(Z * 0);       CALL  WRITELN;          (* 0, BO LENH DOC Z *)
+  CALL  WRITEI(Z);           CALL  WRITELN;          (* 200 *)
+  CALL  LOCALS(8);                                   (* 9 *)
+  A(. 0 .) := 1;                                     (* KHONG CHET: DOC QUA A(. Y .) *)
+  Z := A(. Y .);
+  A(. 0 .) := 2;
+  CALL  WRITEI(Z + A(. 0 .)); CALL  WRITELN          (* 3 *)
+END.
