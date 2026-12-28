@@ -644,6 +644,14 @@ static int wrapAdd(int a, int b) { return (int) ((unsigned) a + (unsigned) b); }
 static int wrapSub(int a, int b) { return (int) ((unsigned) a - (unsigned) b); }
 static int wrapMul(int a, int b) { return (int) ((unsigned) a * (unsigned) b); }
 
+/* k nếu c = 2^k, ngược lại -1 */
+static int log2Exact(int c) {
+  int k;
+  for (k = 0; k < 31; k++)
+    if (c == (1 << k)) return k;
+  return -1;
+}
+
 /* nhân chỉ số ở đỉnh với kích thước phần tử (tính theo từ) */
 void genScale(int elementSize) {
   int bytes = elementSize * WORD_SIZE;
@@ -669,7 +677,7 @@ void genScale(int elementSize) {
 
 /* Các phép toán hai ngôi: cả hai toán hạng đều là hằng (hai lệnh cuối là li) thì
  * tính luôn lúc dịch; toán hạng phải là phần tử trung hoà (x + 0, x - 0, x * 1, x / 1)
- * hoặc x * 0 thì không cần lệnh tính. */
+ * hoặc x * 0 thì không cần lệnh tính; x * 2^k thì dịch trái k bit thay cho mul. */
 void genAdd(void) {
   Register b = popReg();
   Register a = topReg();
@@ -697,11 +705,13 @@ void genSub(void) {
 void genMul(void) {
   Register b = popReg();
   Register a = topReg();
-  int x, y;
+  int x, y, k;
   if (takeConstant(b, &y)) {
     if (takeConstant(a, &x)) { genLi(a, wrapMul(x, y)); return; }
     if (y == 0) { genLi(a, 0); return; }
     if (y == 1) return;
+    k = log2Exact(y);
+    if (k > 0) { emitI(codeBlock, OP_SLLI, a, a, k); return; }
     genLi(b, y);
   }
   emitR(codeBlock, OP_MUL, a, a, b);
