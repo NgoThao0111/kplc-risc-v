@@ -42,6 +42,7 @@ void compileProgram(void) {
   eat(TK_IDENT);
 
   program = createProgramObject(currentToken->string);
+  // không cần lưu codeAddress của program vì chương trình chính không được gọi từ đâu cả
   enterBlock(program->progAttrs->scope);
 
   eat(SB_SEMICOLON);
@@ -116,14 +117,16 @@ void compileVarDecls(void) {
   } 
 }
 
+// thêm việc lưu biến global vào .data nếu là global scope, không thì bỏ qua
+// thêm việc sinh lệnh entry cho khối (thay thế cho đoạn J ... trong mã ngăn xếp)
 void compileBlock(void) {
   compileConstDecls();
   compileTypeDecls();
   compileVarDecls();
-  declareGlobalVariables();
+  declareGlobalVariables(); // nếu là global scope thì lưu các biến vào .data, không thì bỏ qua
   compileSubDecls();
 
-  genBlockEntry();
+  genBlockEntry(); // sinh đoạn prologue, thay cho updateJ và genINT
 
   eat(KW_BEGIN);
   compileStatements();
@@ -138,6 +141,9 @@ void compileSubDecls(void) {
   }
 }
 
+// tạo nhãn không trùng cho thủ tục/hàm
+// tính kich thước khung cho thủ tục/hàm
+// thêm đoạn epilogue cho thủ tục/hàm
 void compileFuncDecl(void) {
   Object* funcObj;
   Type* returnType;
@@ -147,11 +153,11 @@ void compileFuncDecl(void) {
 
   checkFreshIdent(currentToken->string);
   funcObj = createFunctionObject(currentToken->string);
-  funcObj->funcAttrs->codeAddress = newProcedureLabel(funcObj->name);
+  funcObj->funcAttrs->codeAddress = newProcedureLabel(funcObj->name); // tạo nhãn cho hàm và trả về chỉ số trong procLabels
   declareObject(funcObj);
 
   enterBlock(funcObj->funcAttrs->scope);
-  reserveFrameSlots(funcObj);
+  reserveFrameSlots(funcObj); // tính kích thước khung dành chỗ để sau này lưu liên kết tĩnh & giá trị trả về
   
   compileParams();
 
@@ -163,12 +169,13 @@ void compileFuncDecl(void) {
 
   compileBlock();
 
-  genEpilogueFunction();
+  genEpilogueFunction(); // thay genEP, sinh đoạn epilogue cho hàm (trả về giá trị, trả về liên kết tĩnh, trả về địa chỉ gọi)
   eat(SB_SEMICOLON);
 
   exitBlock();
 }
 
+// Giống hàm trên nhưng không có kiểu trả về, nên sinh epilogue khác (không trả về giá trị)
 void compileProcDecl(void) {
   Object* procObj;
 
@@ -177,18 +184,18 @@ void compileProcDecl(void) {
 
   checkFreshIdent(currentToken->string);
   procObj = createProcedureObject(currentToken->string);
-  procObj->procAttrs->codeAddress = newProcedureLabel(procObj->name);
+  procObj->procAttrs->codeAddress = newProcedureLabel(procObj->name); // sửa
   declareObject(procObj);
 
   enterBlock(procObj->procAttrs->scope);
-  reserveFrameSlots(procObj);
+  reserveFrameSlots(procObj); // thêm
 
   compileParams();
 
   eat(SB_SEMICOLON);
   compileBlock();
 
-  genEpilogueProcedure();
+  genEpilogueProcedure(); // thêm
   eat(SB_SEMICOLON);
 
   exitBlock();
@@ -398,6 +405,7 @@ void compileStatement(void) {
   }
 }
 
+// thêm tham số đầu vào là Object** lvalue để lưu biến/tham số/tên hàm được tham chiếu trong vế trái của phép gán
 Type* compileLValue(Object** lvalue) {
   Object* var;
   Type* varType = NULL;
@@ -410,7 +418,7 @@ Type* compileLValue(Object** lvalue) {
   case OBJ_VARIABLE:
     if (var->varAttrs->type->typeClass == TP_ARRAY) {
       // phần tử mảng: tính địa chỉ phần tử ngay
-      genVariableAddress(var);
+      genVariableAddress(var); // phải sinh mã địa chỉ đầu mảng luôn để compileIndexes sinh mã tính offset của phần tử
       varType = compileIndexes(var->varAttrs->type);
     }
     else
@@ -426,10 +434,11 @@ Type* compileLValue(Object** lvalue) {
     error(ERR_INVALID_LVALUE,currentToken->lineNo, currentToken->colNo);
   }
 
-  *lvalue = var;
+  *lvalue = var; // trả về biến/tham số/tên hàm để sinh lệnh lưu giá trị vào đó (đọc tiếp ở compileAssignSt)
   return varType;
 }
 
+// sửa lại cách gán và giải phóng stack thanh ghi
 void compileAssignSt(void) {
   Object* var;
   Type* varType;
@@ -441,8 +450,8 @@ void compileAssignSt(void) {
   expType = compileExpression();
   checkTypeEquality(varType, expType);
 
-  genLValueStore(var);
-  genLValueFree(var);
+  genLValueStore(var); // thay cho genST, sinh lệnh lưu giá trị vào vế trái của phép gán (biến/tham số/tên hàm), nếu là phần tử mảng thì vẫn giữ địa chỉ phần tử ở đỉnh
+  genLValueFree(var); // (chỉ dùng cho mảng) giải phóng thanh ghi vừa lưu địa chỉ phần tử đầu mảng, không gộp vào được vì genLValueStore còn được dùng trong compileForSt
 }
 
 void compileCallSt(void) {
@@ -458,7 +467,7 @@ void compileCallSt(void) {
     compileArguments(proc->procAttrs->paramList);
     genPredefinedProcedureCall(proc);
   } else {
-    genCallBegin();
+    genCallBegin(); // cất các thanh ghi t, a đang dùng vào ngăn xếp để dùng tiếp, khôi phục lại ở genCallEnd (được sinh ra trong genProcedureCall)
     compileArguments(proc->procAttrs->paramList);
     genProcedureCall(proc);
   }
@@ -475,18 +484,18 @@ void compileIfSt(void) {
   Instruction* jInstruction;
 
   eat(KW_IF);
-  fjInstruction = compileCondition();
+  fjInstruction = compileCondition(); // trả về lệnh cần nhảy đến khi điều kiện sai
   eat(KW_THEN);
 
   compileStatement();
   if (lookAhead->tokenType == KW_ELSE) {
     jInstruction = genJ(DC_VALUE);
-    updateJ(fjInstruction, genNewLabel());
+    updateJ(fjInstruction, genNewLabel()); // chuyển sang dùng Label
     eat(KW_ELSE);
     compileStatement();
-    updateJ(jInstruction, genNewLabel());
+    updateJ(jInstruction, genNewLabel()); // chuyển sang dùng Label
   } else {
-    updateJ(fjInstruction, genNewLabel());
+    updateJ(fjInstruction, genNewLabel()); // chuyển sang dùng Label
   }
 }
 
@@ -494,13 +503,13 @@ void compileWhileSt(void) {
   CodeAddress beginWhile;
   Instruction* fjInstruction;
 
-  beginWhile = genNewLabel();
+  beginWhile = genNewLabel(); // chuyển sang dùng Label
   eat(KW_WHILE);
   fjInstruction = compileCondition();
   eat(KW_DO);
   compileStatement();
   genJ(beginWhile);
-  updateJ(fjInstruction, genNewLabel());
+  updateJ(fjInstruction, genNewLabel()); // tạo label thoát vòng while để nhảy khi false điều kiện while
 }
 
 void compileForSt(void) {
@@ -522,9 +531,9 @@ void compileForSt(void) {
 
   // đầu vòng: thoát khi i > hi
   beginLoop = genNewLabel();
-  genLValueValue(var);
+  genLValueValue(var); // lấy i
   eat(KW_TO);
-
+  // tính hi
   type = compileExpression();
   checkTypeEquality(varType, type);
   fjInstruction = genBgt();
@@ -538,8 +547,8 @@ void compileForSt(void) {
   genLValueStore(var);
 
   genJ(beginLoop);
-  updateJ(fjInstruction, genNewLabel());
-  genLValueFree(var);
+  updateJ(fjInstruction, genNewLabel()); // tạo label mới cho lệnh thoát khỏi vòng lặp và update label cho lệnh nhảy
+  genLValueFree(var); // giải phóng thanh ghi lưu cho địa chỉ đầu mảng
 }
 
 void compileArgument(Object* param) {
@@ -554,7 +563,7 @@ void compileArgument(Object* param) {
     // tham biến: truyền địa chỉ
     type = compileLValue(&var);
     checkTypeEquality(type, param->paramAttrs->type);
-    genLValueAddress(var);
+    genLValueAddress(var); // sinh lệnh la
   }
 
   // WRITEI, WRITEC tự đặt đối số vào a0
@@ -648,7 +657,7 @@ Instruction* compileCondition(void) {
   type2 = compileExpression();
   checkTypeEquality(type1,type2);
 
-  // nhảy khi điều kiện sai, nhãn đích được điền sau
+  // nhảy khi điều kiện sai, nhãn đích được điền sau nên phải truyền địa chỉ câu lệnh về
   switch (op) {
   case SB_EQ:
     fjInstruction = genBne();
@@ -869,7 +878,7 @@ Type* compileFactor(void) {
         compileArguments(obj->funcAttrs->paramList);
         genPredefinedFunctionCall(obj);
       } else {
-        genCallBegin();
+        genCallBegin(); // giống luồng xử lý trong genCallSt, VD: X := A + F(B);
         compileArguments(obj->funcAttrs->paramList);
         genFunctionCall(obj);
       }
@@ -902,7 +911,7 @@ Type* compileIndexes(Type* arrayType) {
     checkIntType(type);
     checkArrayType(arrayType);
 
-    genScale(sizeOfType(arrayType->elementType));
+    genScale(sizeOfType(arrayType->elementType)); // thay vì dùng genMul thì dùng genScale nhận tham số đầu vào là kích thước phần tử để không phải sử dụng thêm 1 thanh ghi
     genAdd();
 
     arrayType = arrayType->elementType;

@@ -1,0 +1,15 @@
+Program StaticLink;
+
+PROCEDURE OUTER;
+VAR X: INTEGER;
+  FUNCTION INNER(N: INTEGER): INTEGER;
+  VAR Y: INTEGER;
+  BEGIN
+    Y := X + N;      (* X nằm trong khung của OUTER *)
+    INNER := Y;
+  END;
+BEGIN
+END;
+
+BEGIN
+END.
