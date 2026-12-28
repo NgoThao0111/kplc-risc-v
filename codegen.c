@@ -668,13 +668,15 @@ void genScale(int elementSize) {
 }
 
 /* Các phép toán hai ngôi: cả hai toán hạng đều là hằng (hai lệnh cuối là li) thì
- * tính luôn lúc dịch. */
+ * tính luôn lúc dịch; toán hạng phải là phần tử trung hoà (x + 0, x - 0, x * 1, x / 1)
+ * hoặc x * 0 thì không cần lệnh tính. */
 void genAdd(void) {
   Register b = popReg();
   Register a = topReg();
   int x, y;
   if (takeConstant(b, &y)) {
     if (takeConstant(a, &x)) { genLi(a, wrapAdd(x, y)); return; }
+    if (y == 0) return;
     genLi(b, y);
   }
   emitR(codeBlock, OP_ADD, a, a, b);
@@ -686,6 +688,7 @@ void genSub(void) {
   int x, y;
   if (takeConstant(b, &y)) {
     if (takeConstant(a, &x)) { genLi(a, wrapSub(x, y)); return; }
+    if (y == 0) return;
     genLi(b, y);
   }
   emitR(codeBlock, OP_SUB, a, a, b);
@@ -697,6 +700,8 @@ void genMul(void) {
   int x, y;
   if (takeConstant(b, &y)) {
     if (takeConstant(a, &x)) { genLi(a, wrapMul(x, y)); return; }
+    if (y == 0) { genLi(a, 0); return; }
+    if (y == 1) return;
     genLi(b, y);
   }
   emitR(codeBlock, OP_MUL, a, a, b);
@@ -707,6 +712,7 @@ void genDiv(void) {
   Register a = topReg();
   int x, y;
   if (takeConstant(b, &y)) {
+    if (y == 1) return;
     /* chia cho 0: để lúc chạy quyết định */
     if (y != 0 && takeConstant(a, &x)) {
       genLi(a, (y == -1) ? wrapSub(0, x) : x / y);
