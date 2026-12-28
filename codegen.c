@@ -89,6 +89,16 @@ int isProducer(OpCode op) {
   }
 }
 
+/* Nếu lệnh vừa sinh là "li r, c" thì bỏ lệnh đó, trả hằng về qua *c.
+ * Chỉ gọi khi r là thanh ghi đỉnh, giá trị của r chưa được dùng ở đâu. */
+static int takeConstant(Register r, int* c) {
+  Instruction* last = lastInstruction();
+  if (last == NULL || last->op != OP_LI || last->rd != r) return 0;
+  *c = last->imm;
+  codeBlock->codeCount--;
+  return 1;
+}
+
 /* Lấy giá trị ở đỉnh để ghi vào bộ nhớ (chưa giảm top).
  * Nếu lệnh vừa sinh là "mv t(top-1), a0" (kết quả của hàm, READI, READC)
  * thì bỏ lệnh đó và ghi thẳng a0. */
@@ -629,13 +639,23 @@ void genLoadIndirect(void) {
   emitLw(codeBlock, r, 0, r);
 }
 
+/* Phép tính 32 bit, tràn thì quay vòng như lệnh máy */
+static int wrapAdd(int a, int b) { return (int) ((unsigned) a + (unsigned) b); }
+static int wrapSub(int a, int b) { return (int) ((unsigned) a - (unsigned) b); }
+static int wrapMul(int a, int b) { return (int) ((unsigned) a * (unsigned) b); }
+
 /* nhân chỉ số ở đỉnh với kích thước phần tử (tính theo từ) */
 void genScale(int elementSize) {
   int bytes = elementSize * WORD_SIZE;
   int shift = 0;
   Register r = topReg();
   Register s;
+  int c;
 
+  if (takeConstant(r, &c)) {
+    genLi(r, wrapMul(c, bytes));
+    return;
+  }
   while ((1 << shift) < bytes) shift++;
   if ((1 << shift) == bytes) {
     emitI(codeBlock, OP_SLLI, r, r, shift);
@@ -647,33 +667,61 @@ void genScale(int elementSize) {
   }
 }
 
+/* Các phép toán hai ngôi: cả hai toán hạng đều là hằng (hai lệnh cuối là li) thì
+ * tính luôn lúc dịch. */
 void genAdd(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapAdd(x, y)); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_ADD, a, a, b);
 }
 
 void genSub(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapSub(x, y)); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_SUB, a, a, b);
 }
 
 void genMul(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) { genLi(a, wrapMul(x, y)); return; }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_MUL, a, a, b);
 }
 
 void genDiv(void) {
   Register b = popReg();
   Register a = topReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    /* chia cho 0: để lúc chạy quyết định */
+    if (y != 0 && takeConstant(a, &x)) {
+      genLi(a, (y == -1) ? wrapSub(0, x) : x / y);
+      return;
+    }
+    genLi(b, y);
+  }
   emitR(codeBlock, OP_DIV, a, a, b);
 }
 
 void genNeg(void) {
   Register r = topReg();
-  emitNeg(codeBlock, r, r);
+  int x;
+  if (takeConstant(r, &x)) genLi(r, wrapSub(0, x));
+  else emitNeg(codeBlock, r, r);
 }
 
 Instruction* genBeq(void) {
