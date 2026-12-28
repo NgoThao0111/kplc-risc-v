@@ -9,6 +9,7 @@
 #include <string.h>
 #include "reader.h"
 #include "codegen.h"
+#include "optimizer.h"
 
 #define CODE_SIZE 10000
 #define MAX_TEMP_REGS 7        /* t0..t6 */
@@ -211,7 +212,7 @@ static CodeAddress ownerAddress(Object* owner) {
 }
 
 /* Nhãn dạng L<số> dành cho lệnh nhảy */
-static int isBranchLabel(const char* name) {
+int isBranchLabel(const char* name) {
   int i;
   if (name[0] != 'L' || name[1] == '\0') return 0;
   for (i = 1; name[i] != '\0'; i++)
@@ -674,7 +675,9 @@ Instruction* genJ(CodeAddress label) {
   return emitJ(codeBlock, name);
 }
 
+/* jmp là NULL khi điều kiện luôn đúng nên không có lệnh rẽ nhánh, xem genBranch */
 void updateJ(Instruction* jmp, CodeAddress label) {
+  if (jmp == NULL) return;
   sprintf(jmp->sym, "L%d", label);
 }
 
@@ -791,10 +794,31 @@ void genNeg(void) {
   else emitNeg(codeBlock, r, r);
 }
 
-/* So sánh hai giá trị ở đỉnh rồi rẽ nhánh; lệnh rẽ nhánh kết thúc khối cơ bản */
+static int isBranchTaken(OpCode op, int x, int y) {
+  switch (op) {
+  case OP_BEQ: return x == y;
+  case OP_BNE: return x != y;
+  case OP_BLT: return x < y;
+  case OP_BGE: return x >= y;
+  case OP_BGT: return x > y;
+  default:     return x <= y;                /* OP_BLE */
+  }
+}
+
+/* So sánh hai giá trị ở đỉnh rồi rẽ nhánh; lệnh rẽ nhánh kết thúc khối cơ bản.
+ * Cả hai đều là hằng thì biết trước hướng đi: luôn nhảy thì sinh j, không bao giờ nhảy
+ * thì không sinh gì và trả về NULL. */
 static Instruction* genBranch(OpCode op) {
   Register b = popReg();
   Register a = popReg();
+  int x, y;
+  if (takeConstant(b, &y)) {
+    if (takeConstant(a, &x)) {
+      if (!isBranchTaken(op, x, y)) return NULL;
+      return genJ(DC_VALUE);
+    }
+    genLi(b, y);
+  }
   forgetConstants();
   return emitBranch(codeBlock, op, a, b, "");
 }
@@ -849,6 +873,12 @@ void initCodeBuffer(void) {
   mainBlock = createCodeBlock(CODE_SIZE);
   subBlock = createCodeBlock(CODE_SIZE);
   codeBlock = subBlock;
+}
+
+/* Gọi một lần sau khi dịch xong (mọi nhãn nhảy đã được điền) */
+void optimizeCodeBuffer(void) {
+  removeUnreachableCode(mainBlock);
+  removeUnreachableCode(subBlock);
 }
 
 static void writeBlock(CodeBlock* block, FILE* f) {

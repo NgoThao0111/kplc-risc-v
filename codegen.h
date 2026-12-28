@@ -35,6 +35,8 @@ int hasStaticLink(Scope* scope);
 void reserveFrameSlots(Object* owner);
 void declareGlobalVariables(void);
 CodeAddress newProcedureLabel(char* name);
+int isBranchLabel(const char* name);
+void codegenError(const char* msg);
 
 void genVariableAddress(Object* var);
 void genVariableValue(Object* var);
@@ -95,6 +97,7 @@ int isPredefinedProcedure(Object* proc);
 int isPredefinedFunction(Object* func);
 
 void initCodeBuffer(void);
+void optimizeCodeBuffer(void);
 void printCodeBuffer(void);
 void cleanCodeBuffer(void);
 
