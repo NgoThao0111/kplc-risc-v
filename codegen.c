@@ -17,6 +17,7 @@
 #define MAX_GLOBALS 500
 #define MAX_PROCS 500
 #define LABEL_LEN 32
+#define MAX_KNOWN_VARS 64      /* số biến được nhớ giá trị hằng trong một khối cơ bản */
 
 extern SymTab* symtab;
 
@@ -50,6 +51,11 @@ int globalCount = 0;
 /* nhãn của các thủ tục, hàm; codeAddress của thủ tục/hàm là chỉ số trong bảng này */
 char procLabels[MAX_PROCS][LABEL_LEN];
 int procCount = 0;
+
+/* Truyền hằng cục bộ: các biến đơn đang chắc chắn chứa hằng tại vị trí sinh mã hiện tại.
+ * Bảng chỉ có giá trị trong một khối cơ bản, xem forgetConstants. */
+struct { Object* obj; int constant; } knownVars[MAX_KNOWN_VARS];
+int knownCount = 0;
 
 /******************* tiện ích ******************************/
 
@@ -97,6 +103,40 @@ static int takeConstant(Register r, int* c) {
   *c = last->imm;
   codeBlock->codeCount--;
   return 1;
+}
+
+/******************* truyền hằng cục bộ ******************************/
+
+/* Gọi ở ranh giới khối cơ bản (nhãn, lệnh nhảy, lời gọi) và khi ghi qua con trỏ
+ * (tham biến, phần tử mảng), vì khi đó biến bất kỳ có thể bị đổi. */
+static void forgetConstants(void) { knownCount = 0; }
+
+/* Gọi ngay trước khi ghi giá trị ở đỉnh vào biến đơn obj: nhớ lại nếu đó là hằng
+ * (lệnh vừa sinh là "li t(top-1), c"), ngược lại bỏ hằng cũ của obj. */
+static void rememberStore(Object* obj) {
+  Instruction* last = lastInstruction();
+  int i;
+  for (i = 0; i < knownCount; i++)
+    if (knownVars[i].obj == obj) {
+      knownVars[i] = knownVars[--knownCount];
+      break;
+    }
+  if (last == NULL || last->op != OP_LI || last->rd != topReg()) return;
+  if (knownCount == MAX_KNOWN_VARS) return;          /* bảng đầy: không ghi nhớ */
+  knownVars[knownCount].obj = obj;
+  knownVars[knownCount].constant = last->imm;
+  knownCount ++;
+}
+
+/* Nếu obj đang chứa hằng thì đưa hằng đó lên đỉnh thay cho việc đọc bộ nhớ */
+static int genKnownConstant(Object* obj) {
+  int i;
+  for (i = 0; i < knownCount; i++)
+    if (knownVars[i].obj == obj) {
+      emitLi(codeBlock, pushReg(), knownVars[i].constant);
+      return 1;
+    }
+  return 0;
 }
 
 /* Lấy giá trị ở đỉnh để ghi vào bộ nhớ (chưa giảm top).
@@ -300,6 +340,7 @@ void genVariableAddress(Object* var) {
 
 void genVariableValue(Object* var) {
   Register r;
+  if (genKnownConstant(var)) return;
   if (isGlobalScope(VARIABLE_SCOPE(var))) {
     r = pushReg();
     emitLa(codeBlock, r, globalLabel(var));
@@ -309,6 +350,7 @@ void genVariableValue(Object* var) {
 
 void genVariableStore(Object* var) {
   Register v, a;
+  rememberStore(var);
   if (isGlobalScope(VARIABLE_SCOPE(var))) {
     v = valueReg();
     a = scratchReg(v);
@@ -329,6 +371,7 @@ void genParameterAddress(Object* param) {
 
 /* nội dung ô trong khung (với tham biến là địa chỉ, cần genLoadVariable để lấy giá trị) */
 void genParameterValue(Object* param) {
+  if (genKnownConstant(param)) return;       /* chỉ tham trị mới được ghi nhớ */
   genSlotValue(computeNestedLevel(PARAMETER_SCOPE(param)), slotOffset(PARAMETER_OFFSET(param)));
 }
 
@@ -338,8 +381,10 @@ void genParameterStore(Object* param) {
   Register v, a, base;
 
   if (param->paramAttrs->kind == PARAM_VALUE) {
+    rememberStore(param);
     genSlotStore(level, offset);
   } else {
+    forgetConstants();
     v = valueReg();
     a = scratchReg(v);
     base = genFrameBase(level, a);
@@ -356,11 +401,13 @@ void genReturnValueAddress(Object* func) {
 
 void genReturnValueValue(Object* func) {
   Scope* scope = func->funcAttrs->scope;
+  if (genKnownConstant(func)) return;
   genSlotValue(computeNestedLevel(scope), slotOffset(returnValueIndex(scope)));
 }
 
 void genReturnValueStore(Object* func) {
   Scope* scope = func->funcAttrs->scope;
+  rememberStore(func);
   genSlotStore(computeNestedLevel(scope), slotOffset(returnValueIndex(scope)));
 }
 
@@ -418,6 +465,7 @@ void genLValueStore(Object* lvalue) {
   switch (lvalue->kind) {
   case OBJ_VARIABLE:
     if (isArrayLValue(lvalue)) {
+      forgetConstants();
       v = valueReg();
       emitSw(codeBlock, v, 0, tempReg(top - 2));
       top--;
@@ -512,6 +560,7 @@ void genCallBegin(void) {
 void genCallEnd(int hasResult) {
   int savedTop, savedArgTop, n, i;
 
+  forgetConstants();
   callDepth --;
   savedTop = callStack[callDepth].top;
   savedArgTop = callStack[callDepth].argTop;
@@ -600,6 +649,7 @@ void genEcall(void) {
 }
 
 void genLabel(const char* l) {
+  forgetConstants();
   emitLabel(codeBlock, l);
 }
 
@@ -620,6 +670,7 @@ CodeAddress genNewLabel(void) {
 Instruction* genJ(CodeAddress label) {
   char name[LABEL_LEN] = "";
   if (label != DC_VALUE) sprintf(name, "L%d", label);
+  forgetConstants();
   return emitJ(codeBlock, name);
 }
 
@@ -740,41 +791,20 @@ void genNeg(void) {
   else emitNeg(codeBlock, r, r);
 }
 
-Instruction* genBeq(void) {
+/* So sánh hai giá trị ở đỉnh rồi rẽ nhánh; lệnh rẽ nhánh kết thúc khối cơ bản */
+static Instruction* genBranch(OpCode op) {
   Register b = popReg();
   Register a = popReg();
-  return emitBranch(codeBlock, OP_BEQ, a, b, "");
+  forgetConstants();
+  return emitBranch(codeBlock, op, a, b, "");
 }
 
-Instruction* genBne(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BNE, a, b, "");
-}
-
-Instruction* genBlt(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BLT, a, b, "");
-}
-
-Instruction* genBge(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BGE, a, b, "");
-}
-
-Instruction* genBgt(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BGT, a, b, "");
-}
-
-Instruction* genBle(void) {
-  Register b = popReg();
-  Register a = popReg();
-  return emitBranch(codeBlock, OP_BLE, a, b, "");
-}
+Instruction* genBeq(void) { return genBranch(OP_BEQ); }
+Instruction* genBne(void) { return genBranch(OP_BNE); }
+Instruction* genBlt(void) { return genBranch(OP_BLT); }
+Instruction* genBge(void) { return genBranch(OP_BGE); }
+Instruction* genBgt(void) { return genBranch(OP_BGT); }
+Instruction* genBle(void) { return genBranch(OP_BLE); }
 
 /* đỉnh = đỉnh + imm (addi, không cần nạp hằng vào thanh ghi khác) */
 void genAddi(int imm) {
